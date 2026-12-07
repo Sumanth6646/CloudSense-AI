@@ -757,29 +757,24 @@ def build_pdf_report(
 # --------------------------------------------------
 
 def render_reports():
-
-    st.subheader("Cloud Cost Reports")
-
+    st.markdown(
+        '<div class="cs-section-kicker">Reporting workspace</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown("### Build your cloud cost report")
     st.write(
-        "Generate and download a professional PDF report "
-        "containing your cloud billing analysis."
+        "Create a shareable PDF with your current billing overview and "
+        "the analysis results generated during this Streamlit session."
     )
 
-    # -----------------------------------------
-    # LOAD BILLING DATA
-    # -----------------------------------------
-
-    dataframe, billing_result, data_source = load_billing_data()
-
+    dataframe, _, data_source = load_billing_data()
     dataframe = prepare_billing_data(dataframe)
 
     if dataframe.empty:
-
         st.warning(
-            "No billing data is available. "
-            "Upload a CSV file from Billing Import first."
+            "No billing data is available. Upload a CSV file from "
+            "Billing Import before generating a report."
         )
-
         return
 
     source_name = (
@@ -791,74 +786,99 @@ def render_reports():
         else "Sample billing dataset"
     )
 
-    # -----------------------------------------
-    # REPORT PREVIEW
-    # -----------------------------------------
-
-    total_cost = float(
-        dataframe["Cost"].sum()
+    total_cost = float(dataframe["Cost"].sum())
+    provider_count = (
+        int(dataframe["Provider"].nunique())
+        if "Provider" in dataframe.columns
+        else 0
+    )
+    service_count = (
+        int(dataframe["Service"].nunique())
+        if "Service" in dataframe.columns
+        else 0
     )
 
-    st.success(
-        f"Billing data ready: {source_name}"
+    st.markdown(
+        '<div class="cs-section-kicker">Source snapshot</div>',
+        unsafe_allow_html=True
     )
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Total Cloud Cost",
-        f"{total_cost:,.2f}"
-    )
-
-    col2.metric(
-        "Billing Records",
-        f"{len(dataframe):,}"
-    )
-
-    col3.metric(
-        "Cloud Providers",
-        (
-            dataframe["Provider"].nunique()
-            if "Provider" in dataframe.columns
-            else 0
-        )
-    )
-
-    st.divider()
-
-    st.subheader("Choose Report Contents")
-
-    include_analysis = st.checkbox(
-        "Include anomaly, forecast and recommendation results",
-        value=True
-    )
-
-    include_billing_records = st.checkbox(
-        "Include detailed billing records",
-        value=True
-    )
-
+    metric_cols = st.columns(4)
+    metric_cols[0].metric("Total cloud cost", f"{total_cost:,.2f}")
+    metric_cols[1].metric("Billing records", f"{len(dataframe):,}")
+    metric_cols[2].metric("Cloud providers", f"{provider_count:,}")
+    metric_cols[3].metric("Cloud services", f"{service_count:,}")
     st.caption(
-        "Analysis sections are included only when the respective "
-        "module has already generated results during this session."
+        f"Report source: {source_name} · Cost values retain the unit or "
+        "currency used in the source billing data."
     )
 
-    # -----------------------------------------
-    # GENERATE REPORT
-    # -----------------------------------------
+    anomaly_result = st.session_state.get("anomaly_result")
+    forecast_result = st.session_state.get("forecast_result")
+    recommendation_result = st.session_state.get("recommendation_result")
 
-    if st.button(
-        "Generate PDF Report",
-        type="primary",
-        use_container_width=True
+    st.markdown(
+        '<div class="cs-section-kicker">Report configuration</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown("### Choose what to include")
+
+    with st.container(border=True):
+        option_col, status_col = st.columns([1.2, 1])
+
+        with option_col:
+            include_analysis = st.checkbox(
+                "Include analysis results",
+                value=True,
+                key="report_include_analysis"
+            )
+            include_billing_records = st.checkbox(
+                "Include detailed billing records",
+                value=True,
+                key="report_include_billing"
+            )
+            st.caption(
+                "The detailed records section can make the PDF larger "
+                "when your CSV contains many rows."
+            )
+
+        with status_col:
+            st.markdown("**Analysis availability**")
+            analysis_status = [
+                ("Anomaly detection", anomaly_result),
+                ("Cost forecast", forecast_result),
+                ("Recommendations", recommendation_result)
+            ]
+            for label, value in analysis_status:
+                if value:
+                    st.markdown(f"🟢 **{label}** · Available")
+                else:
+                    st.markdown(f"⚪ **{label}** · Not run this session")
+
+    if include_analysis and not all(
+        [anomaly_result, forecast_result, recommendation_result]
     ):
+        st.info(
+            "Your PDF can still be generated. Any analysis module not run "
+            "in this session will be clearly marked as unavailable in the report."
+        )
 
+    action_col, detail_col = st.columns([1, 2])
+    with action_col:
+        generate_report = st.button(
+            "Generate PDF report",
+            type="primary",
+            use_container_width=True
+        )
+    with detail_col:
+        st.caption(
+            "The report includes spending totals and provider/service "
+            "breakdowns, with optional anomaly, forecast, recommendation "
+            "and detailed billing sections."
+        )
+
+    if generate_report:
         try:
-
-            with st.spinner(
-                "Preparing your CloudSense AI PDF report..."
-            ):
-
+            with st.spinner("Preparing your CloudSense AI PDF report..."):
                 pdf_data = build_pdf_report(
                     dataframe=dataframe,
                     source_name=source_name,
@@ -867,41 +887,38 @@ def render_reports():
                 )
 
             st.session_state["generated_pdf_report"] = pdf_data
-
             st.session_state["generated_pdf_filename"] = (
                 f"CloudSense_AI_Report_"
                 f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
             )
-
-            st.success(
-                "Your PDF report has been generated successfully."
-            )
-
+            st.success("Your PDF report has been generated.")
         except Exception as error:
+            st.error(f"Unable to generate the PDF report: {error}")
 
-            st.error(
-                f"Unable to generate PDF report: {error}"
-            )
-
-    # -----------------------------------------
-    # DOWNLOAD REPORT
-    # -----------------------------------------
-
-    generated_pdf = st.session_state.get(
-        "generated_pdf_report"
-    )
-
-    generated_filename = st.session_state.get(
-        "generated_pdf_filename"
-    )
+    generated_pdf = st.session_state.get("generated_pdf_report")
+    generated_filename = st.session_state.get("generated_pdf_filename")
 
     if generated_pdf and generated_filename:
-
-        st.download_button(
-            label="Download CloudSense AI Report",
-            data=generated_pdf,
-            file_name=generated_filename,
-            mime="application/pdf",
-            type="primary",
-            use_container_width=True
+        st.markdown(
+            '<div class="cs-section-kicker">Export ready</div>',
+            unsafe_allow_html=True
         )
+        with st.container(border=True):
+            file_col, download_col = st.columns([1.6, 1])
+
+            with file_col:
+                st.markdown("#### CloudSense AI analysis report")
+                st.write(generated_filename)
+                st.caption(
+                    f"PDF document · {len(generated_pdf) / 1024:,.1f} KB"
+                )
+
+            with download_col:
+                st.download_button(
+                    label="Download PDF report",
+                    data=generated_pdf,
+                    file_name=generated_filename,
+                    mime="application/pdf",
+                    type="primary",
+                    use_container_width=True
+                )

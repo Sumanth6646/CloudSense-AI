@@ -1,19 +1,8 @@
 import streamlit as st
 
-from utils.api import (
-    check_backend_connection,
-    get_api_url
-)
+from utils.api import check_backend_connection, get_api_url
+from components.dashboard import load_billing_data, prepare_billing_data
 
-from components.dashboard import (
-    load_billing_data,
-    prepare_billing_data
-)
-
-
-# --------------------------------------------------
-# SESSION DATA KEYS
-# --------------------------------------------------
 
 ANALYSIS_KEYS = [
     "anomaly_result",
@@ -34,405 +23,248 @@ BILLING_KEYS = [
 ]
 
 
-# --------------------------------------------------
-# CLEAR SESSION DATA
-# --------------------------------------------------
-
 def clear_session_keys(keys):
-
     for key in keys:
-
         if key in st.session_state:
-
             del st.session_state[key]
 
 
-# --------------------------------------------------
-# BACKEND CONNECTION SECTION
-# --------------------------------------------------
-
 def render_backend_settings():
-
-    st.subheader("Backend Connection")
-
+    st.markdown("#### Backend connection")
     st.write(
-        "Check whether your CloudSense AI FastAPI backend "
-        "is reachable."
+        "CloudSense AI uses a FastAPI backend for billing processing, "
+        "anomaly detection, forecasting and cost recommendations."
     )
 
-    st.caption("Configured API address:")
+    with st.container(border=True):
+        st.caption("Configured API address")
+        st.code(get_api_url(), language=None)
 
-    st.code(
-        get_api_url(),
-        language=None
-    )
-
-    if st.button(
-        "Check Backend Connection",
-        use_container_width=True,
-        key="settings_check_backend"
-    ):
-
-        with st.spinner("Checking backend connection..."):
-
-            result = check_backend_connection()
-
-            st.session_state["settings_backend_status"] = result
-
-    result = st.session_state.get(
-        "settings_backend_status"
-    )
-
-    if result:
-
-        if result.get("connected"):
-
-            st.success(
-                "Backend is connected successfully."
+        check_col, status_col = st.columns([1, 2])
+        with check_col:
+            check_connection = st.button(
+                "Check connection",
+                type="primary",
+                use_container_width=True,
+                key="settings_check_backend"
             )
 
-            backend_data = result.get("data")
+        if check_connection:
+            with st.spinner("Checking the backend health endpoint..."):
+                st.session_state["settings_backend_status"] = (
+                    check_backend_connection()
+                )
 
-            if backend_data:
+        result = st.session_state.get("settings_backend_status")
 
-                with st.expander("View Backend Health Response"):
+        with status_col:
+            if result and result.get("connected"):
+                st.success("Backend connected")
+            elif result:
+                st.error("Backend unavailable")
+            else:
+                st.info("Connection not checked yet")
 
-                    st.json(backend_data)
-
-        else:
-
-            st.error(
-                "Backend connection failed."
-            )
-
+        if result and not result.get("connected"):
             st.warning(
                 result.get(
                     "message",
-                    "Unable to reach the backend."
+                    "The application could not reach the backend."
                 )
             )
 
-    else:
+        if result and result.get("connected") and result.get("data"):
+            with st.expander("View backend health response"):
+                st.json(result["data"])
 
-        st.info(
-            "Click the button above to check the backend."
-        )
+    st.caption(
+        "A free-tier hosting service may take a little time to wake up "
+        "after a period without requests."
+    )
 
-
-# --------------------------------------------------
-# CURRENT DATA STATUS
-# --------------------------------------------------
 
 def render_data_status():
-
-    st.subheader("Current Data Status")
-
-    dataframe, billing_result, data_source = load_billing_data()
-
+    st.markdown("#### Current data status")
+    dataframe, _, data_source = load_billing_data()
     dataframe = prepare_billing_data(dataframe)
 
     if dataframe.empty:
-
-        st.warning(
-            "No billing data is currently available."
-        )
-
+        st.warning("No billing data is currently available.")
         return
 
-    if data_source == "uploaded":
-
-        source_name = st.session_state.get(
+    source_name = (
+        st.session_state.get(
             "billing_filename",
             "Uploaded billing file"
         )
-
-    else:
-
-        source_name = "Sample billing dataset"
-
-    total_cost = float(
-        dataframe["Cost"].sum()
+        if data_source == "uploaded"
+        else "Sample billing dataset"
     )
 
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Billing Records",
-        f"{len(dataframe):,}"
+    provider_count = (
+        int(dataframe["Provider"].nunique())
+        if "Provider" in dataframe.columns
+        else 0
     )
+    total_cost = float(dataframe["Cost"].sum())
 
-    col2.metric(
-        "Total Cloud Cost",
-        f"{total_cost:,.2f}"
-    )
+    metric_cols = st.columns(3)
+    metric_cols[0].metric("Billing records", f"{len(dataframe):,}")
+    metric_cols[1].metric("Total cloud cost", f"{total_cost:,.2f}")
+    metric_cols[2].metric("Cloud providers", f"{provider_count:,}")
+    st.caption(f"Active dataset: {source_name}")
 
-    col3.metric(
-        "Cloud Providers",
-        (
-            dataframe["Provider"].nunique()
-            if "Provider" in dataframe.columns
-            else 0
-        )
-    )
-
-    st.caption(
-        f"Current data source: {source_name}"
-    )
-
-    st.divider()
-
-    st.markdown("**Analysis Results**")
-
+    st.markdown("**Session analysis status**")
     result_status = [
-        (
-            "Anomaly Detection",
-            "anomaly_result"
-        ),
-        (
-            "Cost Forecast",
-            "forecast_result"
-        ),
-        (
-            "Recommendations",
-            "recommendation_result"
-        ),
-        (
-            "PDF Report",
-            "generated_pdf_report"
-        )
+        ("Anomaly detection", "anomaly_result"),
+        ("Cost forecast", "forecast_result"),
+        ("Recommendations", "recommendation_result"),
+        ("Generated PDF report", "generated_pdf_report")
     ]
 
-    for label, key in result_status:
+    status_cols = st.columns(2)
+    for index, (label, key) in enumerate(result_status):
+        with status_cols[index % 2]:
+            if st.session_state.get(key):
+                st.success(f"{label} · Available")
+            else:
+                st.info(f"{label} · Not generated")
 
-        available = bool(
-            st.session_state.get(key)
-        )
-
-        if available:
-
-            st.success(
-                f"{label}: Available"
-            )
-
-        else:
-
-            st.info(
-                f"{label}: Not generated"
-            )
-
-
-# --------------------------------------------------
-# SESSION CLEANUP SECTION
-# --------------------------------------------------
 
 def render_data_management():
-
-    st.subheader("Data Management")
-
+    st.markdown("#### Session data management")
     st.write(
-        "Manage the billing data and analysis results "
-        "stored in your current Streamlit session."
+        "These controls clear data held in the current Streamlit session. "
+        "They do not delete files from your computer, GitHub repository or cloud provider."
     )
 
-    # -----------------------------------------
-    # CLEAR ANALYSIS RESULTS
-    # -----------------------------------------
-
     with st.container(border=True):
-
-        st.markdown("**Clear Analysis Results**")
-
+        st.markdown("**Clear analysis results**")
         st.write(
-            "Remove anomaly detection, forecast, recommendation "
-            "and generated PDF results without removing billing data."
+            "Remove anomaly, forecast, recommendation and generated PDF "
+            "results while keeping the currently loaded billing data."
         )
-
         confirm_analysis = st.checkbox(
             "I confirm that I want to clear analysis results.",
             key="confirm_clear_analysis"
         )
-
         if st.button(
-            "Clear Analysis Results",
+            "Clear analysis results",
             disabled=not confirm_analysis,
             use_container_width=True,
             key="clear_analysis_button"
         ):
-
             clear_session_keys(ANALYSIS_KEYS)
-
             st.session_state["settings_notice"] = (
-                "Analysis results have been cleared successfully."
+                "Analysis results have been cleared."
             )
-
             st.rerun()
 
-    # -----------------------------------------
-    # CLEAR BILLING DATA AND ALL RESULTS
-    # -----------------------------------------
-
     with st.container(border=True):
-
-        st.markdown("**Clear Uploaded Billing Data**")
-
+        st.markdown("**Clear uploaded billing data and results**")
         st.write(
-            "Remove the uploaded billing data, analysis results, "
-            "generated PDF and AI Assistant chat history "
-            "from the current session."
+            "Remove the uploaded dataset, analysis results, generated PDF "
+            "and assistant chat history from this session."
         )
-
         confirm_billing = st.checkbox(
-            "I understand that my uploaded billing data and "
-            "analysis results will be removed.",
+            "I understand that uploaded billing data and analysis results will be removed.",
             key="confirm_clear_billing"
         )
-
         if st.button(
-            "Clear Uploaded Data and Results",
+            "Clear uploaded data and results",
             disabled=not confirm_billing,
             use_container_width=True,
             key="clear_billing_button"
         ):
-
             clear_session_keys(BILLING_KEYS)
-
             clear_session_keys(ANALYSIS_KEYS)
-
-            clear_session_keys([
-                "assistant_messages"
-            ])
-
+            clear_session_keys(["assistant_messages"])
             st.session_state["settings_notice"] = (
-                "Uploaded billing data, analysis results "
-                "and chat history have been cleared."
+                "Uploaded data, analysis results and assistant chat history were cleared."
             )
-
             st.rerun()
 
-    st.caption(
-        "After clearing uploaded data, the application will return "
-        "to its sample billing dataset preview when sample data is enabled."
-    )
-
-    # -----------------------------------------
-    # CLEAR CHAT ONLY
-    # -----------------------------------------
-
     with st.container(border=True):
-
-        st.markdown("**Clear AI Assistant Chat**")
-
+        st.markdown("**Clear assistant conversation**")
         st.write(
-            "Remove the conversation history without affecting "
-            "your billing data or analysis results."
+            "Remove chat history while keeping billing data and analysis results."
         )
-
         if st.button(
-            "Clear Chat History",
+            "Clear chat history",
             use_container_width=True,
             key="clear_assistant_chat"
         ):
-
-            clear_session_keys([
-                "assistant_messages"
-            ])
-
+            clear_session_keys(["assistant_messages"])
             st.session_state["settings_notice"] = (
-                "AI Assistant chat history has been cleared."
+                "Assistant chat history has been cleared."
             )
-
             st.rerun()
 
+    st.caption(
+        "When uploaded data is cleared, the sample billing dataset is shown "
+        "again if it is available in the project."
+    )
 
-# --------------------------------------------------
-# APPLICATION INFORMATION
-# --------------------------------------------------
 
 def render_application_information():
+    st.markdown("#### Application information")
 
-    st.subheader("Application Information")
+    info = [
+        ("Application", "CloudSense AI"),
+        ("Version", "1.0.0"),
+        ("Frontend", "Streamlit + Python"),
+        ("Backend", "FastAPI + Python"),
+        ("Data processing", "Pandas"),
+        ("Machine learning", "Scikit-learn"),
+        ("Charts", "Altair + Streamlit"),
+        ("PDF reports", "ReportLab"),
+        ("Deployment", "Streamlit Community Cloud + Render")
+    ]
 
-    info = {
-        "Application": "CloudSense AI",
-        "Version": "1.0.0",
-        "Frontend": "Streamlit + Python",
-        "Backend": "FastAPI + Python",
-        "Data Processing": "Pandas",
-        "Machine Learning": "Scikit-learn",
-        "Charts": "Streamlit Charts",
-        "PDF Reports": "ReportLab",
-        "Deployment": "Streamlit Community Cloud + Render"
-    }
-
-    for label, value in info.items():
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-
-            st.write(f"**{label}**")
-
-        with col2:
-
-            st.write(value)
-
-        st.divider()
+    with st.container(border=True):
+        left_col, right_col = st.columns(2)
+        for index, (label, value) in enumerate(info):
+            target = left_col if index % 2 == 0 else right_col
+            with target:
+                st.markdown(f"**{label}**")
+                st.write(value)
+                st.divider()
 
     st.caption(
-        "CloudSense AI — Cloud Cost Intelligence and Optimization"
+        "CloudSense AI · Cloud cost intelligence and optimization."
     )
 
-
-# --------------------------------------------------
-# SETTINGS PAGE
-# --------------------------------------------------
 
 def render_settings():
-
-    st.subheader("Application Settings")
-
+    st.markdown(
+        '<div class="cs-section-kicker">Workspace controls</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown("### Manage your CloudSense AI workspace")
     st.write(
-        "Manage your backend connection, billing data "
-        "and application session."
+        "Review the backend connection, check your active billing data, "
+        "manage session results and view application details."
     )
 
-    # -----------------------------------------
-    # SHOW SESSION NOTICE
-    # -----------------------------------------
-
-    notice = st.session_state.pop(
-        "settings_notice",
-        None
-    )
-
+    notice = st.session_state.pop("settings_notice", None)
     if notice:
-
         st.success(notice)
-
-    # -----------------------------------------
-    # SETTINGS TABS
-    # -----------------------------------------
 
     backend_tab, data_tab, info_tab = st.tabs(
         [
-            "Backend Connection",
-            "Data Management",
-            "Application Information"
+            "Backend connection",
+            "Data & session",
+            "Application details"
         ]
     )
 
     with backend_tab:
-
         render_backend_settings()
 
     with data_tab:
-
         render_data_status()
-
         st.divider()
-
         render_data_management()
 
     with info_tab:
-
         render_application_information()

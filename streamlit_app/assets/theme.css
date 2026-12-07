@@ -570,3 +570,21 @@ hr {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Assistant conversation */
+[data-testid="stChatMessage"] {
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: rgba(255,255,255,0.92);
+  box-shadow: 0 5px 16px rgba(15,23,42,0.035);
+  padding: 0.9rem 1rem;
+}
+[data-testid="stChatInput"] {
+  border-color: #cbd5e1;
+  border-radius: 15px;
+  box-shadow: 0 5px 16px rgba(15,23,42,0.045);
+}
+[data-testid="stChatInput"]:focus-within {
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.10);
+}

@@ -529,72 +529,46 @@ def add_message(role, content):
 # --------------------------------------------------
 
 def render_ai_assistant():
-
-    st.subheader("CloudSense AI Assistant")
-
+    st.markdown(
+        '<div class="cs-section-kicker">Cloud cost copilot</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown("### Ask questions about your cloud spending")
     st.write(
-        "Ask questions about your cloud spending, "
-        "billing records and optimization results."
+        "Explore your loaded billing data and any analysis results generated "
+        "in this session through a simple conversational interface."
     )
 
     dataframe, context = get_assistant_data()
 
-    # -----------------------------------------
-    # DATA STATUS
-    # -----------------------------------------
-
-    if dataframe.empty:
-
-        st.warning(
-            "No billing data is currently loaded. "
-            "Upload your CSV from Billing Import to begin."
-        )
-
-    else:
-
-        col1, col2 = st.columns(2)
-
-        col1.metric(
-            "Billing Records",
-            f"{context['record_count']:,}"
-        )
-
-        col2.metric(
-            "Total Cloud Cost",
-            f"{context['total_cost']:,.2f}"
-        )
-
-        st.caption(
-            f"Data source: {context['source']}"
-        )
-
-    # -----------------------------------------
-    # CHAT STATE
-    # -----------------------------------------
-
     if "assistant_messages" not in st.session_state:
-
         st.session_state["assistant_messages"] = []
 
-    # -----------------------------------------
-    # DISPLAY CHAT HISTORY
-    # -----------------------------------------
+    if dataframe.empty:
+        st.warning(
+            "No billing data is currently loaded. Upload a CSV file from "
+            "Billing Import to start exploring your cloud costs."
+        )
+    else:
+        provider_count = len(context.get("provider_summary", {}))
+        metric_cols = st.columns(3)
+        metric_cols[0].metric(
+            "Billing records",
+            f"{context.get('record_count', 0):,}"
+        )
+        metric_cols[1].metric(
+            "Total cloud cost",
+            f"{context.get('total_cost', 0):,.2f}"
+        )
+        metric_cols[2].metric(
+            "Cloud providers",
+            f"{provider_count:,}"
+        )
+        st.caption(
+            f"Active data source: {context.get('source', 'Current dataset')}"
+        )
 
-    for message in st.session_state["assistant_messages"]:
-
-        with st.chat_message(message["role"]):
-
-            st.write(message["content"])
-
-    # -----------------------------------------
-    # SUGGESTED QUESTIONS
-    # -----------------------------------------
-
-    st.divider()
-
-    st.subheader("Suggested Questions")
-
-    suggestions = [
+    quick_questions = [
         "What is my total cloud cost?",
         "Which provider costs the most?",
         "What is my highest-spending service?",
@@ -603,85 +577,91 @@ def render_ai_assistant():
         "Give me a summary of my cloud spending."
     ]
 
-    suggestion_columns = st.columns(2)
+    st.markdown(
+        '<div class="cs-section-kicker">Quick prompts</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown("#### Start with a question")
 
     selected_question = None
+    prompt_cols = st.columns(3)
 
-    for index, suggestion in enumerate(suggestions):
-
-        with suggestion_columns[index % 2]:
-
+    for index, prompt in enumerate(quick_questions):
+        with prompt_cols[index % 3]:
             if st.button(
-                suggestion,
+                prompt,
                 key=f"assistant_suggestion_{index}",
                 use_container_width=True
             ):
+                selected_question = prompt
 
-                selected_question = suggestion
+    st.markdown(
+        '<div class="cs-section-kicker">Conversation</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown("#### Your CloudSense session")
 
-    # -----------------------------------------
-    # CHAT INPUT
-    # -----------------------------------------
+    history = st.session_state["assistant_messages"]
+
+    if not history:
+        with st.container(border=True):
+            st.markdown("**Welcome to CloudSense AI Assistant**")
+            st.write(
+                "Ask about your total spending, cloud providers, services, "
+                "anomaly results, cost forecasts or potential savings."
+            )
+            st.caption(
+                "Answers are generated from the currently loaded data and "
+                "analysis results available in this session."
+            )
+    else:
+        for message in history:
+            with st.chat_message(message["role"]):
+                st.write(message["content"])
 
     user_question = st.chat_input(
-        "Ask something about your cloud spending..."
+        "Ask about your cloud spending...",
+        key="assistant_chat_input"
     )
-
-    # -----------------------------------------
-    # PROCESS QUESTION
-    # -----------------------------------------
-
     question = user_question or selected_question
 
     if question:
-
-        answer = generate_response(
-            question,
-            dataframe,
-            context
-        )
-
-        add_message(
-            "user",
-            question
-        )
-
-        add_message(
-            "assistant",
-            answer
-        )
-
+        answer = generate_response(question, dataframe, context)
+        add_message("user", question)
+        add_message("assistant", answer)
         st.rerun()
 
-    # -----------------------------------------
-    # CLEAR CHAT
-    # -----------------------------------------
-
     if st.session_state["assistant_messages"]:
+        clear_col, count_col = st.columns([1, 2])
+        with clear_col:
+            if st.button(
+                "Clear conversation",
+                key="assistant_clear_history",
+                use_container_width=True
+            ):
+                st.session_state["assistant_messages"] = []
+                st.rerun()
+        with count_col:
+            st.caption(
+                f"{len(st.session_state['assistant_messages']) // 2} "
+                "question-and-answer exchanges in this session."
+            )
 
-        if st.button(
-            "Clear Chat History",
-            use_container_width=True
-        ):
+    with st.expander("About the assistant and its data"):
+        st.markdown(
+            """
+            **How it works**
 
-            st.session_state["assistant_messages"] = []
+            The current assistant uses keyword-based response matching and
+            calculations from your loaded billing dataset. It can also read
+            anomaly, forecast and recommendation results generated during
+            this Streamlit session.
 
-            st.rerun()
+            **Important limitation**
 
-    # -----------------------------------------
-    # INFORMATION
-    # -----------------------------------------
-
-    with st.expander("How does the AI Assistant work?"):
-
-        st.write(
-            "The assistant analyzes your current billing records "
-            "and uses keyword-based response matching to answer "
-            "common cloud-cost questions. It also reads analysis "
-            "results generated during the current Streamlit session."
-        )
-
-        st.write(
-            "It does not send your questions or billing records "
-            "to an external generative AI service."
+            This is a rule-based project assistant, not a general-purpose
+            large language model. It does not send your questions or billing
+            records to an external generative AI service. Its answers are
+            limited to the supported question types and available session data.
+            """
         )
