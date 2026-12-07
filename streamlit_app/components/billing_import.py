@@ -1,13 +1,10 @@
 import pandas as pd
+import altair as alt
 import requests
 import streamlit as st
 
 from utils.api import upload_billing_file
 
-
-# --------------------------------------------------
-# REQUIRED CSV COLUMNS
-# --------------------------------------------------
 
 REQUIRED_COLUMNS = [
     "Date",
@@ -19,10 +16,15 @@ REQUIRED_COLUMNS = [
     "Cost"
 ]
 
+CHART_COLORS = [
+    "#2563EB",
+    "#22C55E",
+    "#F59E0B",
+    "#EF4444",
+    "#8B5CF6",
+    "#06B6D4"
+]
 
-# --------------------------------------------------
-# DISPLAY BACKEND ERRORS
-# --------------------------------------------------
 
 def get_upload_error_message(error):
 
@@ -44,10 +46,7 @@ def get_upload_error_message(error):
                 missing = detail.get("missing_columns", [])
 
                 if missing:
-                    message += (
-                        " Missing columns: "
-                        + ", ".join(missing)
-                    )
+                    message += " Missing columns: " + ", ".join(missing)
 
                 return message
 
@@ -59,109 +58,162 @@ def get_upload_error_message(error):
     return str(error)
 
 
-# --------------------------------------------------
-# DISPLAY UPLOAD RESULTS
-# --------------------------------------------------
+def _render_breakdown_chart(summary, category_name):
+
+    if not summary:
+        st.info(f"No {category_name.lower()} summary is available.")
+        return
+
+    chart_df = pd.DataFrame(
+        list(summary.items()),
+        columns=[category_name, "Cost"]
+    ).sort_values("Cost", ascending=True)
+
+    chart = (
+        alt.Chart(chart_df)
+        .mark_bar(
+            color="#2563EB",
+            cornerRadiusEnd=7,
+            height=24
+        )
+        .encode(
+            x=alt.X(
+                "Cost:Q",
+                title=None,
+                axis=alt.Axis(
+                    labelColor="#94A3B8",
+                    tickSize=0,
+                    domain=False,
+                    gridColor="#E2E8F0",
+                    gridDash=[3, 4]
+                )
+            ),
+            y=alt.Y(
+                f"{category_name}:N",
+                sort="-x",
+                title=None,
+                axis=alt.Axis(
+                    labelColor="#475569",
+                    tickSize=0,
+                    domain=False
+                )
+            ),
+            tooltip=[
+                alt.Tooltip(f"{category_name}:N", title=category_name),
+                alt.Tooltip("Cost:Q", title="Total cost", format=",.2f")
+            ]
+        )
+        .properties(height=max(135, min(260, len(chart_df) * 38)))
+        .configure_view(strokeOpacity=0)
+    )
+
+    st.altair_chart(
+        chart,
+        use_container_width=True
+    )
+
 
 def display_upload_results(result):
 
-    st.success("Billing CSV processed successfully!")
+    records = result.get("data", [])
 
-    col1, col2, col3 = st.columns(3)
+    records_df = pd.DataFrame(records)
 
-    col1.metric(
-        "Total Records",
-        f"{result.get('records', 0):,}"
+    total_records = int(result.get("records", len(records)))
+    total_cost = float(result.get("total_cost", 0))
+    anomaly_count = int(result.get("anomaly_count", 0))
+
+    st.markdown(
+        '<div class="cs-section-kicker">Import completed</div>',
+        unsafe_allow_html=True
     )
 
-    col2.metric(
-        "Total Cloud Cost",
-        f"{float(result.get('total_cost', 0)):,.2f}"
+    st.markdown("### Billing data successfully processed")
+
+    metric1, metric2, metric3, metric4 = st.columns(4)
+
+    metric1.metric("Imported Records", f"{total_records:,}")
+    metric2.metric("Total Cloud Cost", f"{total_cost:,.2f}")
+    metric3.metric("Detected Anomalies", f"{anomaly_count:,}")
+    metric4.metric(
+        "Cloud Providers",
+        f"{records_df['Provider'].nunique() if 'Provider' in records_df.columns else 0:,}"
     )
 
-    col3.metric(
-        "Detected Anomalies",
-        f"{result.get('anomaly_count', 0):,}"
+    st.caption(
+        "Your processed records are now available in Dashboard, Analytics, "
+        "Anomalies, Forecast, Recommendations and Reports."
     )
+
+    provider_summary = result.get("provider_summary", {})
+    service_summary = result.get("service_summary", {})
 
     st.divider()
 
-    # Provider summary
-    provider_summary = result.get("provider_summary", {})
-
-    # Service summary
-    service_summary = result.get("service_summary", {})
+    st.markdown("#### Cost breakdown")
 
     left, right = st.columns(2)
 
     with left:
 
-        st.subheader("Provider Cost Summary")
+        with st.container(border=True):
 
-        if provider_summary:
-
-            provider_df = pd.DataFrame(
-                list(provider_summary.items()),
-                columns=["Provider", "Total Cost"]
-            )
-
-            st.dataframe(
-                provider_df,
-                use_container_width=True,
-                hide_index=True
-            )
-
-        else:
-            st.info("No provider summary available.")
+            st.markdown("##### Cloud provider spending")
+            _render_breakdown_chart(provider_summary, "Provider")
 
     with right:
 
-        st.subheader("Service Cost Summary")
+        with st.container(border=True):
 
-        if service_summary:
+            st.markdown("##### Service spending")
+            _render_breakdown_chart(service_summary, "Service")
 
-            service_df = pd.DataFrame(
-                list(service_summary.items()),
-                columns=["Service", "Total Cost"]
-            )
-
-            st.dataframe(
-                service_df,
-                use_container_width=True,
-                hide_index=True
-            )
-
-        else:
-            st.info("No service summary available.")
-
-    # Billing records
     st.divider()
 
-    st.subheader("Processed Billing Records")
+    st.markdown("#### Processed billing records")
 
-    records = result.get("data", [])
+    if not records_df.empty:
 
-    if records:
+        display_df = records_df.copy()
 
-        records_df = pd.DataFrame(records)
+        if "Date" in display_df.columns:
+            display_df["Date"] = pd.to_datetime(
+                display_df["Date"],
+                errors="coerce"
+            ).dt.strftime("%Y-%m-%d")
+
+        preferred_columns = [
+            "Date",
+            "Provider",
+            "Service",
+            "Region",
+            "Usage",
+            "Unit",
+            "Cost"
+        ]
+
+        available_columns = [
+            column
+            for column in preferred_columns
+            if column in display_df.columns
+        ]
 
         st.dataframe(
-            records_df,
+            display_df[available_columns],
             use_container_width=True,
             hide_index=True
         )
 
-    # Anomaly results
     anomalies = result.get("anomalies", [])
 
-    with st.expander("View Detected Anomalies"):
+    with st.expander(
+        f"View upload-time anomaly results ({len(anomalies):,})"
+    ):
 
         if anomalies:
 
-            anomaly_df = pd.DataFrame(anomalies)
-
             st.dataframe(
-                anomaly_df,
+                pd.DataFrame(anomalies),
                 use_container_width=True,
                 hide_index=True
             )
@@ -169,46 +221,93 @@ def display_upload_results(result):
         else:
 
             st.success(
-                "No anomalies were detected in this dataset."
+                "No upload-time anomalies were returned by the billing endpoint."
             )
 
 
-# --------------------------------------------------
-# BILLING IMPORT PAGE
-# --------------------------------------------------
-
 def render_billing_import():
 
-    st.subheader("Upload Your Cloud Billing Data")
+    st.markdown(
+        '<div class="cs-section-kicker">Billing ingestion</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("### Import cloud billing data")
 
     st.write(
-        "Upload a cloud billing CSV file. "
-        "CloudSense AI will validate the file and send it "
-        "to the FastAPI backend for processing."
+        "Bring your AWS, Azure or Google Cloud billing export into "
+        "CloudSense AI. Your file is validated and processed by the FastAPI backend."
     )
 
-    st.info(
-        "Required columns: Date, Provider, Service, "
-        "Region, Usage, Unit, Cost"
-    )
+    with st.container(border=True):
 
-    # ----------------------------------------------
-    # FILE UPLOADER
-    # ----------------------------------------------
+        upload_left, upload_right = st.columns(
+            [1.5, 1],
+            vertical_alignment="center"
+        )
+
+        with upload_left:
+
+            st.markdown("#### Upload your billing CSV")
+
+            st.markdown(
+                """
+                <p style="color:#64748b;font-size:.88rem;line-height:1.6;">
+                    Select a CSV export to validate the structure, preview
+                    the records and send the file for processing.
+                </p>
+                """,
+                unsafe_allow_html=True
+            )
+
+            st.markdown(
+                """
+                <div class="cs-insight-card">
+                    <div class="cs-insight-label">Supported format</div>
+                    <div class="cs-insight-title">CSV · Comma-separated values</div>
+                    <div class="cs-insight-copy">
+                        Required fields: Date, Provider, Service, Region,
+                        Usage, Unit and Cost.
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+        with upload_right:
+
+            st.markdown(
+                """
+                <div style="padding:1rem 1.1rem;border-radius:17px;
+                            background:linear-gradient(145deg,#eff6ff,#f0fdfa);
+                            border:1px solid #dbeafe;text-align:center;">
+                    <div style="font-size:2.3rem;">☁️</div>
+                    <div style="font-weight:800;color:#1e3a8a;">Cloud billing import</div>
+                    <div style="font-size:.76rem;color:#64748b;margin-top:.35rem;">
+                        Validate · Process · Analyze
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
 
     uploaded_file = st.file_uploader(
         "Choose your billing CSV file",
         type=["csv"],
-        help="Only CSV files are supported."
+        help="Upload a CSV containing the required CloudSense AI billing columns.",
+        key="billing_csv_uploader"
     )
 
     if uploaded_file is not None:
 
         st.divider()
 
-        st.subheader("CSV File Preview")
+        st.markdown(
+            '<div class="cs-section-kicker">Pre-import validation</div>',
+            unsafe_allow_html=True
+        )
 
-        st.write(f"**File name:** {uploaded_file.name}")
+        st.markdown("### Review your file")
 
         try:
 
@@ -216,15 +315,8 @@ def render_billing_import():
 
         except Exception as error:
 
-            st.error(
-                f"Unable to read this CSV file: {error}"
-            )
-
+            st.error(f"Unable to read this CSV file: {error}")
             return
-
-        # ------------------------------------------
-        # CHECK REQUIRED COLUMNS
-        # ------------------------------------------
 
         missing_columns = [
             column
@@ -232,19 +324,25 @@ def render_billing_import():
             if column not in preview_df.columns
         ]
 
+        preview_col1, preview_col2, preview_col3 = st.columns(3)
+
+        preview_col1.metric("Rows detected", f"{len(preview_df):,}")
+        preview_col2.metric("Columns detected", f"{len(preview_df.columns):,}")
+        preview_col3.metric("File size", f"{uploaded_file.size / 1024:.1f} KB")
+
         if missing_columns:
 
             st.error(
-                "Your CSV file is missing required columns: "
+                "This file is missing required columns: "
                 + ", ".join(missing_columns)
             )
 
-            st.write(
-                "Please correct the CSV headers and upload again."
+            st.caption(
+                "Please correct the column names and choose the CSV again."
             )
 
             st.dataframe(
-                preview_df.head(10),
+                preview_df.head(8),
                 use_container_width=True,
                 hide_index=True
             )
@@ -253,59 +351,67 @@ def render_billing_import():
 
         if preview_df.empty:
 
-            st.error("The selected CSV file contains no records.")
-
+            st.error("The selected CSV contains no billing records.")
             return
 
-        # ------------------------------------------
-        # SHOW PREVIEW INFORMATION
-        # ------------------------------------------
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric(
-            "Rows Found",
-            f"{len(preview_df):,}"
+        date_values = pd.to_datetime(
+            preview_df["Date"],
+            errors="coerce"
         )
 
-        col2.metric(
-            "Columns Found",
-            f"{len(preview_df.columns):,}"
+        cost_values = pd.to_numeric(
+            preview_df["Cost"],
+            errors="coerce"
         )
 
-        col3.metric(
-            "File Size",
-            f"{uploaded_file.size / 1024:.2f} KB"
-        )
+        invalid_dates = int(date_values.isna().sum())
+        invalid_costs = int(cost_values.isna().sum())
 
-        st.dataframe(
-            preview_df.head(10),
-            use_container_width=True,
-            hide_index=True
-        )
+        if invalid_dates or invalid_costs:
 
-        st.caption(
-            "Showing the first 10 rows as a preview. "
-            "The complete file will be sent to the backend."
-        )
+            st.warning(
+                f"Validation notice: {invalid_dates} invalid date value(s) "
+                f"and {invalid_costs} invalid cost value(s) were found. "
+                "The backend will apply its own validation during processing."
+            )
 
-        # ------------------------------------------
-        # PROCESS CSV
-        # ------------------------------------------
+        else:
 
-        st.divider()
+            st.success(
+                "All seven required columns are present, and Date and Cost "
+                "values look valid in the preview."
+            )
+
+        with st.container(border=True):
+
+            st.markdown("#### CSV preview")
+
+            st.dataframe(
+                preview_df.head(10),
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.caption(
+                f"Previewing 10 rows or fewer from {len(preview_df):,} total records."
+            )
+
+        st.markdown("#### Ready to process?")
 
         if st.button(
             "Process Billing CSV",
             type="primary",
-            use_container_width=True
+            use_container_width=True,
+            key="process_billing_csv"
         ):
 
             try:
 
                 with st.spinner(
-                    "Uploading and processing billing data..."
+                    "Uploading your billing file and processing records..."
                 ):
+
+                    uploaded_file.seek(0)
 
                     result = upload_billing_file(uploaded_file)
 
@@ -328,27 +434,33 @@ def render_billing_import():
 
                     return
 
-                # Save processed data for other modules
                 st.session_state["billing_result"] = result
-
-                st.session_state["billing_filename"] = (
-                    uploaded_file.name
-                )
-
+                st.session_state["billing_filename"] = uploaded_file.name
                 st.session_state["billing_source"] = "uploaded"
 
-                st.success(
-                    "Your billing data is now available "
-                    "in the CloudSense AI Dashboard."
+                # Clear analyses tied to the previously loaded dataset.
+                for key in [
+                    "anomaly_result",
+                    "anomaly_source",
+                    "forecast_result",
+                    "forecast_source",
+                    "recommendation_result",
+                    "recommendation_fingerprint",
+                    "recommendation_source",
+                    "generated_pdf_report",
+                    "generated_pdf_filename"
+                ]:
+                    st.session_state.pop(key, None)
+
+                st.session_state["billing_upload_notice"] = (
+                    f"{uploaded_file.name} was processed successfully."
                 )
 
-                display_upload_results(result)
+                st.rerun()
 
             except requests.exceptions.RequestException as error:
 
-                st.error(
-                    "Unable to communicate with the backend."
-                )
+                st.error("Unable to communicate with the backend.")
 
                 st.warning(
                     get_upload_error_message(error)
@@ -360,35 +472,39 @@ def render_billing_import():
                     f"An unexpected error occurred: {error}"
                 )
 
-    else:
+    # --------------------------------------------------
+    # CURRENTLY LOADED DATA
+    # --------------------------------------------------
 
-        # ------------------------------------------
-        # SHOW PREVIOUS UPLOAD
-        # ------------------------------------------
+    notice = st.session_state.pop(
+        "billing_upload_notice",
+        None
+    )
 
-        previous_result = st.session_state.get(
-            "billing_result"
+    if notice:
+        st.success(notice)
+
+    previous_result = st.session_state.get("billing_result")
+    previous_filename = st.session_state.get("billing_filename")
+
+    if previous_result:
+
+        st.divider()
+
+        st.markdown(
+            '<div class="cs-section-kicker">Current dataset</div>',
+            unsafe_allow_html=True
         )
 
-        previous_filename = st.session_state.get(
-            "billing_filename"
+        st.markdown(
+            f"### {previous_filename or 'Uploaded billing dataset'}"
         )
 
-        if previous_result:
+        display_upload_results(previous_result)
 
-            st.divider()
+    elif uploaded_file is None:
 
-            st.subheader("Previously Uploaded Billing Data")
-
-            st.success(
-                f"Currently loaded file: {previous_filename}"
-            )
-
-            display_upload_results(previous_result)
-
-        else:
-
-            st.info(
-                "No billing file has been uploaded yet. "
-                "Choose a CSV file above to begin."
-            )
+        st.info(
+            "No custom billing CSV has been uploaded in this session. "
+            "The Dashboard can still display the bundled sample dataset."
+        )

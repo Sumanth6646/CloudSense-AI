@@ -1,3 +1,4 @@
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -7,13 +8,75 @@ from components.dashboard import (
 )
 
 
+CHART_COLORS = [
+    "#2563EB",
+    "#22C55E",
+    "#F59E0B",
+    "#EF4444",
+    "#8B5CF6",
+    "#06B6D4",
+    "#EC4899"
+]
+
+
+def render_bar_chart(dataframe, category_column, value_column="Cost", color="#2563EB"):
+
+    if dataframe.empty:
+        st.info("No data available for this chart.")
+        return
+
+    chart = (
+        alt.Chart(dataframe)
+        .mark_bar(
+            color=color,
+            cornerRadiusEnd=7,
+            height=24
+        )
+        .encode(
+            x=alt.X(
+                f"{value_column}:Q",
+                title=None,
+                axis=alt.Axis(
+                    labelColor="#94A3B8",
+                    tickSize=0,
+                    domain=False,
+                    gridColor="#E2E8F0",
+                    gridDash=[3, 4]
+                )
+            ),
+            y=alt.Y(
+                f"{category_column}:N",
+                sort="-x",
+                title=None,
+                axis=alt.Axis(
+                    labelColor="#475569",
+                    tickSize=0,
+                    domain=False
+                )
+            ),
+            tooltip=[
+                alt.Tooltip(
+                    f"{category_column}:N",
+                    title=category_column
+                ),
+                alt.Tooltip(
+                    f"{value_column}:Q",
+                    title="Total cost",
+                    format=",.2f"
+                )
+            ]
+        )
+        .properties(height=max(150, min(320, len(dataframe) * 38)))
+        .configure_view(strokeOpacity=0)
+    )
+
+    st.altair_chart(
+        chart,
+        use_container_width=True
+    )
+
+
 def render_analytics():
-
-    st.subheader("Cloud Cost Analytics")
-
-    # -----------------------------------------
-    # LOAD BILLING DATA
-    # -----------------------------------------
 
     dataframe, billing_result, data_source = load_billing_data()
 
@@ -21,245 +84,378 @@ def render_analytics():
 
     if dataframe.empty:
 
-        st.info(
-            "No billing data is available. "
-            "Upload a CSV file from Billing Import first."
-        )
+        with st.container(border=True):
+
+            st.markdown("### No billing data available")
+
+            st.write(
+                "Upload a billing CSV file to explore detailed cloud cost analytics."
+            )
 
         return
 
-    # -----------------------------------------
-    # DATA SOURCE
-    # -----------------------------------------
-
-    if data_source == "uploaded":
-
-        st.success("Analytics is using your uploaded billing data.")
-
-    else:
-
-        st.info(
-            "Showing analytics for the sample billing dataset. "
-            "Upload your own CSV to analyse your cloud spending."
-        )
-
-    st.caption(
-        "All cost figures use the same currency or unit "
-        "provided by your billing data."
+    source_name = (
+        st.session_state.get("billing_filename", "Uploaded billing file")
+        if data_source == "uploaded"
+        else "Sample billing dataset"
     )
 
-    # -----------------------------------------
-    # FILTERS
-    # -----------------------------------------
+    # --------------------------------------------------
+    # FILTER PANEL
+    # --------------------------------------------------
 
-    st.divider()
+    st.markdown(
+        '<div class="cs-section-kicker">Cost intelligence</div>',
+        unsafe_allow_html=True
+    )
 
-    st.subheader("Filter Billing Data")
+    st.markdown("### Explore your cloud spending")
 
-    filter_col1, filter_col2 = st.columns(2)
+    st.caption(
+        f"Data source: {source_name} · "
+        "All monetary values retain the unit or currency in your billing source."
+    )
 
-    min_date = dataframe["Date"].min().date()
-    max_date = dataframe["Date"].max().date()
+    with st.container(border=True):
 
-    with filter_col1:
+        st.markdown("#### Refine your analysis")
 
-        date_range = st.date_input(
-            "Select date range",
-            value=(min_date, max_date),
-            min_value=min_date,
-            max_value=max_date
-        )
+        min_date = dataframe["Date"].min().date()
+        max_date = dataframe["Date"].max().date()
 
-    with filter_col2:
-
-        providers = (
+        provider_options = (
             sorted(dataframe["Provider"].dropna().astype(str).unique())
             if "Provider" in dataframe.columns
             else []
         )
 
-        selected_providers = st.multiselect(
-            "Select cloud providers",
-            options=providers,
-            default=providers
-        )
-
-    filter_col3, filter_col4 = st.columns(2)
-
-    with filter_col3:
-
-        services = (
+        service_options = (
             sorted(dataframe["Service"].dropna().astype(str).unique())
             if "Service" in dataframe.columns
             else []
         )
 
-        selected_services = st.multiselect(
-            "Select services",
-            options=services,
-            default=services
-        )
-
-    with filter_col4:
-
-        regions = (
+        region_options = (
             sorted(dataframe["Region"].dropna().astype(str).unique())
             if "Region" in dataframe.columns
             else []
         )
 
-        selected_regions = st.multiselect(
-            "Select regions",
-            options=regions,
-            default=regions
-        )
+        date_col, provider_col, service_col, region_col = st.columns(4)
 
-    # -----------------------------------------
-    # APPLY FILTERS
-    # -----------------------------------------
+        with date_col:
+
+            date_range = st.date_input(
+                "Billing date range",
+                value=(min_date, max_date),
+                min_value=min_date,
+                max_value=max_date,
+                key="analytics_date_range"
+            )
+
+        with provider_col:
+
+            selected_providers = st.multiselect(
+                "Cloud providers",
+                options=provider_options,
+                default=provider_options,
+                key="analytics_providers"
+            )
+
+        with service_col:
+
+            selected_services = st.multiselect(
+                "Cloud services",
+                options=service_options,
+                default=service_options,
+                key="analytics_services"
+            )
+
+        with region_col:
+
+            selected_regions = st.multiselect(
+                "Regions",
+                options=region_options,
+                default=region_options,
+                key="analytics_regions"
+            )
+
+    # --------------------------------------------------
+    # FILTER DATA
+    # --------------------------------------------------
 
     filtered_df = dataframe.copy()
 
-    if isinstance(date_range, tuple) and len(date_range) == 2:
+    if isinstance(date_range, (tuple, list)):
 
-        start_date, end_date = date_range
+        if len(date_range) == 2:
+
+            start_date, end_date = date_range
+
+            filtered_df = filtered_df[
+                (filtered_df["Date"].dt.date >= start_date)
+                & (filtered_df["Date"].dt.date <= end_date)
+            ]
+
+        elif len(date_range) == 1:
+
+            selected_date = date_range[0]
+
+            filtered_df = filtered_df[
+                filtered_df["Date"].dt.date == selected_date
+            ]
+
+    elif date_range:
 
         filtered_df = filtered_df[
-            (filtered_df["Date"].dt.date >= start_date)
-            & (filtered_df["Date"].dt.date <= end_date)
-        ]
-
-    elif isinstance(date_range, tuple) and len(date_range) == 1:
-
-        selected_date = date_range[0]
-
-        filtered_df = filtered_df[
-            filtered_df["Date"].dt.date == selected_date
+            filtered_df["Date"].dt.date == date_range
         ]
 
     if "Provider" in filtered_df.columns:
 
         filtered_df = filtered_df[
-            filtered_df["Provider"].astype(str).isin(
-                selected_providers
-            )
+            filtered_df["Provider"].astype(str).isin(selected_providers)
         ]
 
     if "Service" in filtered_df.columns:
 
         filtered_df = filtered_df[
-            filtered_df["Service"].astype(str).isin(
-                selected_services
-            )
+            filtered_df["Service"].astype(str).isin(selected_services)
         ]
 
     if "Region" in filtered_df.columns:
 
         filtered_df = filtered_df[
-            filtered_df["Region"].astype(str).isin(
-                selected_regions
-            )
+            filtered_df["Region"].astype(str).isin(selected_regions)
         ]
-
-    # -----------------------------------------
-    # CHECK FILTER RESULTS
-    # -----------------------------------------
 
     if filtered_df.empty:
 
         st.warning(
             "No billing records match the selected filters. "
-            "Please change your filters."
+            "Adjust the filters to continue."
         )
 
         return
 
-    # -----------------------------------------
-    # CALCULATE KEY METRICS
-    # -----------------------------------------
+    # --------------------------------------------------
+    # METRIC CALCULATIONS
+    # --------------------------------------------------
 
     total_cost = float(filtered_df["Cost"].sum())
-
-    active_days = max(
-        filtered_df["Date"].dt.date.nunique(),
-        1
-    )
-
+    record_count = len(filtered_df)
+    active_days = max(filtered_df["Date"].dt.date.nunique(), 1)
+    average_record_cost = total_cost / record_count
     average_daily_cost = total_cost / active_days
 
-    total_records = len(filtered_df)
+    highest_record = filtered_df.loc[
+        filtered_df["Cost"].idxmax()
+    ]
 
-    highest_provider = "Not available"
+    provider_costs = (
+        filtered_df.groupby("Provider")["Cost"].sum().sort_values(ascending=False)
+        if "Provider" in filtered_df.columns
+        else pd.Series(dtype=float)
+    )
 
-    if "Provider" in filtered_df.columns:
+    service_costs = (
+        filtered_df.groupby("Service")["Cost"].sum().sort_values(ascending=False)
+        if "Service" in filtered_df.columns
+        else pd.Series(dtype=float)
+    )
 
-        provider_costs = (
-            filtered_df
-            .groupby("Provider")["Cost"]
-            .sum()
-            .sort_values(ascending=False)
-        )
+    region_costs = (
+        filtered_df.groupby("Region")["Cost"].sum().sort_values(ascending=False)
+        if "Region" in filtered_df.columns
+        else pd.Series(dtype=float)
+    )
 
-        if not provider_costs.empty:
-            highest_provider = str(provider_costs.index[0])
+    highest_provider = (
+        (str(provider_costs.index[0]), float(provider_costs.iloc[0]))
+        if not provider_costs.empty
+        else ("Not available", 0)
+    )
 
-    # -----------------------------------------
-    # DISPLAY KEY METRICS
-    # -----------------------------------------
+    highest_service = (
+        (str(service_costs.index[0]), float(service_costs.iloc[0]))
+        if not service_costs.empty
+        else ("Not available", 0)
+    )
+
+    # --------------------------------------------------
+    # KPI SNAPSHOT
+    # --------------------------------------------------
 
     st.divider()
 
-    st.subheader("Spending Summary")
+    st.markdown(
+        '<div class="cs-section-kicker">Analysis snapshot</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("### Spending summary")
 
     metric1, metric2, metric3, metric4 = st.columns(4)
 
-    metric1.metric(
-        "Total Cloud Cost",
-        f"{total_cost:,.2f}"
-    )
-
-    metric2.metric(
-        "Average Daily Cost",
-        f"{average_daily_cost:,.2f}"
-    )
-
-    metric3.metric(
-        "Billing Records",
-        f"{total_records:,}"
-    )
-
+    metric1.metric("Total Cloud Cost", f"{total_cost:,.2f}")
+    metric2.metric("Average Daily Cost", f"{average_daily_cost:,.2f}")
+    metric3.metric("Billing Records", f"{record_count:,}")
     metric4.metric(
-        "Highest Spending Provider",
-        highest_provider
+        "Highest Cost Record",
+        f"{float(highest_record['Cost']):,.2f}"
     )
 
-    # -----------------------------------------
-    # DAILY SPENDING TREND
-    # -----------------------------------------
+    st.caption(
+        f"Average cost per record: {average_record_cost:,.2f} · "
+        f"Active billing dates: {active_days:,}"
+    )
+
+    # --------------------------------------------------
+    # SPENDING TREND
+    # --------------------------------------------------
 
     st.divider()
 
-    st.subheader("Daily Spending Trend")
+    st.markdown(
+        '<div class="cs-section-kicker">Spending patterns</div>',
+        unsafe_allow_html=True
+    )
 
-    daily_cost = (
+    st.markdown("### Spending over time")
+
+    daily_df = (
         filtered_df
-        .groupby(filtered_df["Date"].dt.strftime("%Y-%m-%d"))["Cost"]
+        .groupby(filtered_df["Date"].dt.normalize())["Cost"]
         .sum()
-        .sort_index()
+        .rename("Daily Cost")
+        .reset_index()
+        .rename(columns={"Date": "Billing Date"})
+        .sort_values("Billing Date")
     )
 
-    st.line_chart(
-        daily_cost,
-        use_container_width=True
+    line_chart = (
+        alt.Chart(daily_df)
+        .mark_area(
+            line={
+                "color": "#2563EB",
+                "strokeWidth": 3
+            },
+            color=alt.Gradient(
+                gradient="linear",
+                stops=[
+                    alt.GradientStop(color="#BFDBFE", offset=0),
+                    alt.GradientStop(color="#FFFFFF", offset=1)
+                ],
+                x1=1,
+                x2=1,
+                y1=0,
+                y2=1
+            ),
+            opacity=0.85,
+            interpolate="monotone"
+        )
+        .encode(
+            x=alt.X(
+                "Billing Date:T",
+                title=None,
+                axis=alt.Axis(
+                    format="%b %d",
+                    labelColor="#64748B",
+                    labelAngle=0,
+                    tickSize=0,
+                    domain=False,
+                    grid=False
+                )
+            ),
+            y=alt.Y(
+                "Daily Cost:Q",
+                title=None,
+                scale=alt.Scale(zero=False),
+                axis=alt.Axis(
+                    labelColor="#94A3B8",
+                    tickSize=0,
+                    domain=False,
+                    gridColor="#E2E8F0",
+                    gridDash=[3, 4]
+                )
+            ),
+            tooltip=[
+                alt.Tooltip(
+                    "Billing Date:T",
+                    title="Date",
+                    format="%d %b %Y"
+                ),
+                alt.Tooltip(
+                    "Daily Cost:Q",
+                    title="Cost",
+                    format=",.2f"
+                )
+            ]
+        )
+        .properties(height=300)
+        .configure_view(strokeOpacity=0)
     )
 
-    # -----------------------------------------
-    # MONTHLY SPENDING TREND
-    # -----------------------------------------
+    with st.container(border=True):
 
-    st.divider()
+        st.markdown("#### Daily cloud spending")
 
-    st.subheader("Monthly Spending Trend")
+        st.caption(
+            "Total cost aggregated by billing date."
+        )
+
+        st.altair_chart(
+            line_chart,
+            use_container_width=True
+        )
+
+    # --------------------------------------------------
+    # PROVIDER AND SERVICE BREAKDOWN
+    # --------------------------------------------------
+
+    st.markdown("### Cost distribution")
+
+    provider_chart_df = (
+        provider_costs.rename("Cost")
+        .reset_index()
+        if not provider_costs.empty
+        else pd.DataFrame(columns=["Provider", "Cost"])
+    )
+
+    service_chart_df = (
+        service_costs.head(10).rename("Cost")
+        .reset_index()
+        if not service_costs.empty
+        else pd.DataFrame(columns=["Service", "Cost"])
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+
+        with st.container(border=True):
+
+            st.markdown("#### Cost by cloud provider")
+
+            render_bar_chart(
+                provider_chart_df,
+                "Provider"
+            )
+
+    with right:
+
+        with st.container(border=True):
+
+            st.markdown("#### Cost by cloud service")
+
+            render_bar_chart(
+                service_chart_df,
+                "Service"
+            )
+
+    # --------------------------------------------------
+    # MONTHLY SPENDING
+    # --------------------------------------------------
 
     monthly_df = filtered_df.copy()
 
@@ -268,114 +464,147 @@ def render_analytics():
     )
 
     monthly_cost = (
-        monthly_df
-        .groupby("Month")["Cost"]
+        monthly_df.groupby("Month")["Cost"]
         .sum()
-        .sort_index()
+        .reset_index()
+        .sort_values("Month")
     )
 
-    st.bar_chart(
-        monthly_cost,
-        use_container_width=True
-    )
+    with st.container(border=True):
 
-    # -----------------------------------------
-    # PROVIDER-WISE ANALYSIS
-    # -----------------------------------------
+        st.markdown("#### Monthly spending trend")
 
-    st.divider()
+        if len(monthly_cost) > 1:
 
-    left_col, right_col = st.columns(2)
-
-    with left_col:
-
-        st.subheader("Provider-wise Cost")
-
-        if "Provider" in filtered_df.columns:
-
-            provider_cost = (
-                filtered_df
-                .groupby("Provider")["Cost"]
-                .sum()
-                .sort_values(ascending=False)
+            monthly_chart = (
+                alt.Chart(monthly_cost)
+                .mark_bar(
+                    color="#06B6D4",
+                    cornerRadiusTopLeft=6,
+                    cornerRadiusTopRight=6
+                )
+                .encode(
+                    x=alt.X(
+                        "Month:N",
+                        title=None,
+                        axis=alt.Axis(
+                            labelColor="#64748B",
+                            tickSize=0,
+                            domain=False
+                        )
+                    ),
+                    y=alt.Y(
+                        "Cost:Q",
+                        title=None,
+                        axis=alt.Axis(
+                            labelColor="#94A3B8",
+                            tickSize=0,
+                            domain=False,
+                            gridColor="#E2E8F0"
+                        )
+                    ),
+                    tooltip=[
+                        alt.Tooltip("Month:N", title="Month"),
+                        alt.Tooltip("Cost:Q", title="Cost", format=",.2f")
+                    ]
+                )
+                .properties(height=220)
+                .configure_view(strokeOpacity=0)
             )
 
-            st.bar_chart(
-                provider_cost,
+            st.altair_chart(
+                monthly_chart,
                 use_container_width=True
             )
 
         else:
 
-            st.info("Provider information is not available.")
-
-    # -----------------------------------------
-    # SERVICE-WISE ANALYSIS
-    # -----------------------------------------
-
-    with right_col:
-
-        st.subheader("Service-wise Cost")
-
-        if "Service" in filtered_df.columns:
-
-            service_cost = (
-                filtered_df
-                .groupby("Service")["Cost"]
-                .sum()
-                .sort_values(ascending=False)
-                .head(10)
+            st.info(
+                "More than one billing month is needed to compare monthly spending."
             )
 
-            st.bar_chart(
-                service_cost,
-                use_container_width=True
-            )
+    # --------------------------------------------------
+    # TOP PROVIDER AND SERVICE INSIGHTS
+    # --------------------------------------------------
 
-        else:
+    insight1, insight2 = st.columns(2)
 
-            st.info("Service information is not available.")
+    with insight1:
 
-    # -----------------------------------------
-    # REGION-WISE ANALYSIS
-    # -----------------------------------------
+        st.markdown(
+            f"""
+            <div class="cs-insight-card">
+                <div class="cs-insight-label">Highest spending provider</div>
+                <div class="cs-insight-title">{highest_provider[0]}</div>
+                <div class="cs-insight-copy">
+                    Total spending: {highest_provider[1]:,.2f}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
-    st.divider()
+    with insight2:
 
-    st.subheader("Region-wise Spending")
+        st.markdown(
+            f"""
+            <div class="cs-insight-card">
+                <div class="cs-insight-label">Highest spending service</div>
+                <div class="cs-insight-title">{highest_service[0]}</div>
+                <div class="cs-insight-copy">
+                    Total spending: {highest_service[1]:,.2f}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
-    if "Region" in filtered_df.columns:
+    # --------------------------------------------------
+    # REGION BREAKDOWN
+    # --------------------------------------------------
 
-        region_cost = (
-            filtered_df
-            .groupby("Region")["Cost"]
-            .sum()
-            .sort_values(ascending=False)
+    if not region_costs.empty:
+
+        st.divider()
+
+        st.markdown("### Regional spending")
+
+        region_df = (
+            region_costs.rename("Total Cost")
             .reset_index()
         )
 
-        region_cost.columns = [
-            "Region",
-            "Total Cost"
-        ]
-
-        st.dataframe(
-            region_cost,
-            use_container_width=True,
-            hide_index=True
+        region_df["Share of Spending"] = (
+            region_df["Total Cost"] / total_cost * 100
+            if total_cost > 0
+            else 0
         )
 
-    else:
+        st.dataframe(
+            region_df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Total Cost": st.column_config.NumberColumn(
+                    "Total Cost",
+                    format="%.2f"
+                ),
+                "Share of Spending": st.column_config.NumberColumn(
+                    "Share of Spending",
+                    format="%.1f%%"
+                )
+            }
+        )
 
-        st.info("Region information is not available.")
-
-    # -----------------------------------------
-    # DETAILED FILTERED DATA
-    # -----------------------------------------
+    # --------------------------------------------------
+    # FILTERED RECORDS
+    # --------------------------------------------------
 
     st.divider()
 
-    with st.expander("View Filtered Billing Records"):
+    with st.expander(
+        f"View filtered billing records ({record_count:,})"
+    ):
 
         display_df = filtered_df.sort_values(
             "Date",
@@ -393,5 +622,5 @@ def render_analytics():
         )
 
     st.caption(
-        f"Analytics generated from {total_records:,} filtered billing records."
+        f"Analytics generated from {record_count:,} filtered billing records."
     )
