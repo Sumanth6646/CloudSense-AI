@@ -1,0 +1,624 @@
+import hashlib
+import json
+
+import pandas as pd
+import requests
+import streamlit as st
+
+from utils.api import post_json
+from components.dashboard import (
+    load_billing_data,
+    prepare_billing_data
+)
+
+
+# --------------------------------------------------
+# GET BILLING RECORDS
+# --------------------------------------------------
+
+def get_recommendation_records():
+
+    dataframe, billing_result, data_source = load_billing_data()
+
+    dataframe = prepare_billing_data(dataframe)
+
+    if dataframe.empty:
+        return [], None, None
+
+    # Identify the current data source
+    if data_source == "uploaded":
+
+        source_name = st.session_state.get(
+            "billing_filename",
+            "Uploaded billing file"
+        )
+
+        records = billing_result.get("data", [])
+
+    else:
+
+        source_name = "Sample billing dataset"
+
+        records = json.loads(
+            dataframe.to_json(
+                orient="records",
+                date_format="iso"
+            )
+        )
+
+    if not records:
+        return [], source_name, None
+
+    # Create a fingerprint to identify this exact dataset
+    serialized_records = json.dumps(
+        records,
+        sort_keys=True,
+        default=str
+    )
+
+    dataset_fingerprint = hashlib.sha256(
+        serialized_records.encode("utf-8")
+    ).hexdigest()
+
+    return records, source_name, dataset_fingerprint
+
+
+# --------------------------------------------------
+# VALIDATE BACKEND RESPONSE
+# --------------------------------------------------
+
+def validate_recommendation_result(result):
+
+    required_fields = [
+        "total_cost",
+        "total_potential_savings",
+        "recommendation_count",
+        "recommendations"
+    ]
+
+    missing_fields = [
+        field
+        for field in required_fields
+        if field not in result
+    ]
+
+    if missing_fields:
+
+        raise ValueError(
+            "The backend response is missing fields: "
+            + ", ".join(missing_fields)
+        )
+
+    if not isinstance(result["recommendations"], list):
+
+        raise ValueError(
+            "The backend returned an invalid recommendations list."
+        )
+
+
+# --------------------------------------------------
+# DISPLAY RECOMMENDATION CARD
+# --------------------------------------------------
+
+def display_recommendation_card(recommendation):
+
+    priority = str(
+        recommendation.get("priority", "Medium")
+    )
+
+    priority_colors = {
+        "High": "🔴",
+        "Medium": "🟠",
+        "Low": "🟢"
+    }
+
+    priority_icon = priority_colors.get(
+        priority,
+        "⚪"
+    )
+
+    title = recommendation.get(
+        "title",
+        "Cloud optimization opportunity"
+    )
+
+    description = recommendation.get(
+        "description",
+        "Review this service to identify possible cost savings."
+    )
+
+    service = recommendation.get(
+        "service",
+        "Not specified"
+    )
+
+    reason = recommendation.get(
+        "reason",
+        "Cost optimization opportunity"
+    )
+
+    savings = float(
+        recommendation.get("savings", 0)
+    )
+
+    with st.container(border=True):
+
+        title_col, priority_col = st.columns(
+            [4, 1]
+        )
+
+        with title_col:
+
+            st.markdown(f"### {title}")
+
+        with priority_col:
+
+            st.markdown(
+                f"**{priority_icon} {priority}**"
+            )
+
+        st.write(description)
+
+        st.divider()
+
+        info_col1, info_col2, info_col3 = st.columns(3)
+
+        info_col1.markdown(
+            f"**Service**  \n{service}"
+        )
+
+        info_col2.markdown(
+            f"**Potential Savings**  \n{savings:,.2f}"
+        )
+
+        info_col3.markdown(
+            f"**Reason**  \n{reason}"
+        )
+
+
+# --------------------------------------------------
+# DISPLAY ALL RECOMMENDATION RESULTS
+# --------------------------------------------------
+
+def display_recommendation_results(result):
+
+    recommendations = result.get(
+        "recommendations",
+        []
+    )
+
+    total_cost = float(
+        result.get("total_cost", 0)
+    )
+
+    total_savings = float(
+        result.get("total_potential_savings", 0)
+    )
+
+    recommendation_count = int(
+        result.get("recommendation_count", len(recommendations))
+    )
+
+    savings_percentage = (
+        (total_savings / total_cost) * 100
+        if total_cost > 0
+        else 0
+    )
+
+    # -----------------------------------------
+    # SUMMARY METRICS
+    # -----------------------------------------
+
+    st.subheader("Optimization Overview")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Total Cloud Cost",
+        f"{total_cost:,.2f}"
+    )
+
+    col2.metric(
+        "Potential Savings",
+        f"{total_savings:,.2f}"
+    )
+
+    col3.metric(
+        "Recommendations",
+        f"{recommendation_count:,}"
+    )
+
+    col4.metric(
+        "Potential Savings Rate",
+        f"{savings_percentage:.2f}%"
+    )
+
+    st.caption(
+        "Potential savings are estimates generated by the recommendation "
+        "engine. They are not guaranteed reductions in your actual bill."
+    )
+
+    st.divider()
+
+    # -----------------------------------------
+    # HANDLE NO RECOMMENDATIONS
+    # -----------------------------------------
+
+    if not recommendations:
+
+        st.success(
+            "No specific optimization recommendations "
+            "were generated for this billing dataset."
+        )
+
+        return
+
+    # -----------------------------------------
+    # PRIORITY SUMMARY
+    # -----------------------------------------
+
+    st.subheader("Priority Overview")
+
+    priority_counts = {
+        "High": 0,
+        "Medium": 0,
+        "Low": 0
+    }
+
+    for recommendation in recommendations:
+
+        priority = recommendation.get(
+            "priority",
+            "Medium"
+        )
+
+        if priority in priority_counts:
+            priority_counts[priority] += 1
+
+    priority_df = pd.Series(
+        priority_counts,
+        name="Recommendations"
+    )
+
+    st.bar_chart(
+        priority_df,
+        use_container_width=True
+    )
+
+    # -----------------------------------------
+    # SAVINGS BY SERVICE
+    # -----------------------------------------
+
+    st.divider()
+
+    st.subheader("Potential Savings by Service")
+
+    savings_by_service = {}
+
+    for recommendation in recommendations:
+
+        service = recommendation.get(
+            "service",
+            "Other"
+        )
+
+        savings = float(
+            recommendation.get("savings", 0)
+        )
+
+        savings_by_service[service] = (
+            savings_by_service.get(service, 0)
+            + savings
+        )
+
+    savings_series = pd.Series(
+        savings_by_service,
+        name="Potential Savings"
+    ).sort_values(ascending=False)
+
+    st.bar_chart(
+        savings_series,
+        use_container_width=True
+    )
+
+    # -----------------------------------------
+    # FILTER RECOMMENDATIONS
+    # -----------------------------------------
+
+    st.divider()
+
+    st.subheader("Optimization Recommendations")
+
+    filter_col1, filter_col2 = st.columns(2)
+
+    with filter_col1:
+
+        selected_priority = st.selectbox(
+            "Filter by priority",
+            [
+                "All",
+                "High",
+                "Medium",
+                "Low"
+            ]
+        )
+
+    with filter_col2:
+
+        all_services = sorted(
+            {
+                str(item.get("service", "Other"))
+                for item in recommendations
+            }
+        )
+
+        selected_services = st.multiselect(
+            "Filter by service",
+            options=all_services,
+            default=all_services
+        )
+
+    filtered_recommendations = []
+
+    for recommendation in recommendations:
+
+        if (
+            selected_priority != "All"
+            and recommendation.get("priority", "Medium")
+            != selected_priority
+        ):
+            continue
+
+        if str(
+            recommendation.get("service", "Other")
+        ) not in selected_services:
+            continue
+
+        filtered_recommendations.append(
+            recommendation
+        )
+
+    if not filtered_recommendations:
+
+        st.info(
+            "No recommendations match your selected filters."
+        )
+
+    else:
+
+        for recommendation in filtered_recommendations:
+
+            display_recommendation_card(
+                recommendation
+            )
+
+    # -----------------------------------------
+    # COMPLETE RECOMMENDATION TABLE
+    # -----------------------------------------
+
+    st.divider()
+
+    with st.expander("View Recommendation Summary Table"):
+
+        summary_rows = []
+
+        for recommendation in recommendations:
+
+            summary_rows.append({
+
+                "Title": recommendation.get("title", ""),
+
+                "Service": recommendation.get("service", ""),
+
+                "Priority": recommendation.get("priority", ""),
+
+                "Potential Savings": recommendation.get(
+                    "savings",
+                    0
+                ),
+
+                "Reason": recommendation.get("reason", "")
+
+            })
+
+        summary_df = pd.DataFrame(summary_rows)
+
+        st.dataframe(
+            summary_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    # -----------------------------------------
+    # HOW RECOMMENDATIONS WORK
+    # -----------------------------------------
+
+    with st.expander("How are recommendations generated?"):
+
+        st.markdown(
+            """
+            **CloudSense AI Recommendation Engine**
+
+            The recommendation engine examines your billing data
+            and identifies possible cost optimization opportunities.
+
+            It analyzes:
+
+            - Service-level spending
+            - Cost concentration
+            - Compute resource spending
+            - Storage spending
+            - Database spending
+            - Usage patterns
+
+            **Priority levels**
+
+            - High: A higher-priority spending opportunity.
+            - Medium: A moderate optimization opportunity.
+            - Low: A lower-priority opportunity.
+
+            The engine generates explainable recommendations,
+            including the reason behind each suggestion.
+
+            Potential savings are estimates based on the
+            engine's rules. Review the relevant cloud resources
+            before making any changes.
+            """
+        )
+
+
+# --------------------------------------------------
+# RECOMMENDATIONS PAGE
+# --------------------------------------------------
+
+def render_recommendations():
+
+    st.subheader("AI-Powered Cost Optimization")
+
+    st.write(
+        "Discover opportunities to reduce cloud spending "
+        "using the CloudSense AI recommendation engine."
+    )
+
+    st.info(
+        "Recommendations are generated from service-level "
+        "spending and usage patterns in your billing records."
+    )
+
+    # -----------------------------------------
+    # LOAD BILLING DATA
+    # -----------------------------------------
+
+    records, source_name, dataset_fingerprint = (
+        get_recommendation_records()
+    )
+
+    if not records:
+
+        st.warning(
+            "No billing records are available. "
+            "Upload a CSV file from Billing Import first."
+        )
+
+        return
+
+    st.write(f"**Data source:** {source_name}")
+
+    st.write(
+        f"**Records available:** {len(records):,}"
+    )
+
+    # -----------------------------------------
+    # GENERATE RECOMMENDATIONS
+    # -----------------------------------------
+
+    if st.button(
+        "Generate Cost Recommendations",
+        type="primary",
+        use_container_width=True
+    ):
+
+        try:
+
+            with st.spinner(
+                "Analyzing cloud spending and generating recommendations..."
+            ):
+
+                result = post_json(
+                    "/api/recommendations/generate",
+                    records
+                )
+
+            if result.get("status") != "success":
+
+                st.error(
+                    "The backend could not generate recommendations."
+                )
+
+            else:
+
+                validate_recommendation_result(result)
+
+                st.session_state["recommendation_result"] = result
+
+                st.session_state["recommendation_fingerprint"] = (
+                    dataset_fingerprint
+                )
+
+                st.session_state["recommendation_source"] = (
+                    source_name
+                )
+
+                st.success(
+                    "Cost recommendations generated successfully."
+                )
+
+        except requests.exceptions.RequestException as error:
+
+            st.error(
+                "Unable to communicate with the backend."
+            )
+
+            response = getattr(error, "response", None)
+
+            if response is not None:
+
+                try:
+
+                    detail = response.json().get(
+                        "detail",
+                        "Recommendation request failed."
+                    )
+
+                except ValueError:
+
+                    detail = response.text[:500]
+
+                st.warning(str(detail))
+
+            else:
+
+                st.warning(str(error))
+
+        except Exception as error:
+
+            st.error(
+                f"Unable to generate recommendations: {error}"
+            )
+
+    # -----------------------------------------
+    # DISPLAY SAVED RESULTS
+    # -----------------------------------------
+
+    saved_result = st.session_state.get(
+        "recommendation_result"
+    )
+
+    saved_fingerprint = st.session_state.get(
+        "recommendation_fingerprint"
+    )
+
+    if saved_result:
+
+        st.divider()
+
+        if saved_fingerprint != dataset_fingerprint:
+
+            st.warning(
+                "Your billing data has changed since the previous "
+                "recommendation analysis. Generate recommendations "
+                "again to refresh the results."
+            )
+
+        else:
+
+            display_recommendation_results(
+                saved_result
+            )
+
+    else:
+
+        st.info(
+            "Click 'Generate Cost Recommendations' to analyze "
+            "your billing data and discover potential savings."
+        )
