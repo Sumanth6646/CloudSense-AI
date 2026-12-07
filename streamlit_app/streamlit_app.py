@@ -10,6 +10,7 @@ from components.forecast import render_forecast
 from components.recommendations import render_recommendations
 from components.reports import render_reports
 from components.ai_assistant import render_ai_assistant
+from components.settings import render_settings
 
 
 # --------------------------------------------------
@@ -239,13 +240,6 @@ elif selected_page == "AI Assistant":
     render_ai_assistant()
 
 
-else:
+elif selected_page == "Settings":
 
-    st.info(
-        f"The {selected_page} module will be implemented "
-        "in the upcoming development phases."
-    )
-
-    st.write(
-        "This section is part of the CloudSense AI Streamlit application."
-    )
+    render_settings()

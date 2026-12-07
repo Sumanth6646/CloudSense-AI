@@ -10,3 +10,11 @@ frontend/dist/
 
 .env
 .env.*
+
+# Streamlit local environment and secrets
+streamlit_app/.venv/
+streamlit_app/.streamlit/secrets.toml
+
+# Streamlit local environment and secrets
+streamlit_app/.venv/
+streamlit_app/.streamlit/secrets.toml
