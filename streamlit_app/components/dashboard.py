@@ -1,7 +1,20 @@
+from html import escape
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
+
+
+CHART_COLORS = [
+    "#2563EB",
+    "#22C55E",
+    "#F59E0B",
+    "#EF4444",
+    "#8B5CF6",
+    "#06B6D4",
+    "#EC4899"
+]
 
 
 def load_billing_data():
@@ -12,7 +25,6 @@ def load_billing_data():
 
     billing_result = st.session_state.get("billing_result")
 
-    # Use data returned by the FastAPI backend
     if isinstance(billing_result, dict):
 
         records = billing_result.get("data", [])
@@ -24,7 +36,6 @@ def load_billing_data():
                 "uploaded"
             )
 
-    # Load sample billing data for the initial dashboard preview
     project_root = Path(__file__).resolve().parents[2]
 
     sample_file = (
@@ -69,13 +80,209 @@ def prepare_billing_data(dataframe):
     return dataframe
 
 
+def render_spending_chart(dataframe):
+    """Render an interactive daily spending area and line chart."""
+
+    daily = (
+        dataframe
+        .groupby(dataframe["Date"].dt.normalize())["Cost"]
+        .sum()
+        .rename("Cost")
+        .reset_index()
+        .rename(columns={"Date": "Billing Date"})
+        .sort_values("Billing Date")
+    )
+
+    base = alt.Chart(daily).encode(
+        x=alt.X(
+            "Billing Date:T",
+            title=None,
+            axis=alt.Axis(
+                format="%b %d",
+                labelColor="#64748B",
+                labelAngle=0,
+                tickSize=0,
+                domain=False,
+                grid=False
+            )
+        ),
+        y=alt.Y(
+            "Cost:Q",
+            title=None,
+            scale=alt.Scale(zero=False),
+            axis=alt.Axis(
+                labelColor="#94A3B8",
+                tickSize=0,
+                domain=False,
+                gridColor="#E2E8F0",
+                gridDash=[3, 4]
+            )
+        ),
+        tooltip=[
+            alt.Tooltip(
+                "Billing Date:T",
+                title="Date",
+                format="%d %b %Y"
+            ),
+            alt.Tooltip(
+                "Cost:Q",
+                title="Cloud cost",
+                format=",.2f"
+            )
+        ]
+    )
+
+    area = base.mark_area(
+        color="#DBEAFE",
+        opacity=0.78,
+        interpolate="monotone"
+    )
+
+    line = base.mark_line(
+        color="#2563EB",
+        strokeWidth=3,
+        point=True,
+        interpolate="monotone"
+    )
+
+    chart = (
+        (area + line)
+        .properties(height=285)
+        .configure_view(strokeOpacity=0)
+        .configure_axis(
+            labelFont="Inter",
+            titleFont="Inter"
+        )
+    )
+
+    st.altair_chart(
+        chart,
+        use_container_width=True
+    )
+
+
+def render_service_distribution(dataframe):
+    """Render an interactive service-cost donut chart."""
+
+    if "Service" not in dataframe.columns:
+        st.info("Service information is not available.")
+        return
+
+    service_cost = (
+        dataframe
+        .groupby("Service")["Cost"]
+        .sum()
+        .reset_index()
+        .sort_values("Cost", ascending=False)
+    )
+
+    chart = (
+        alt.Chart(service_cost)
+        .mark_arc(
+            innerRadius=66,
+            outerRadius=108,
+            cornerRadius=5,
+            padAngle=0.025,
+            stroke="white",
+            strokeWidth=2
+        )
+        .encode(
+            theta=alt.Theta("Cost:Q"),
+            color=alt.Color(
+                "Service:N",
+                title=None,
+                scale=alt.Scale(range=CHART_COLORS),
+                legend=alt.Legend(
+                    orient="bottom",
+                    direction="horizontal",
+                    labelColor="#64748B",
+                    labelFontSize=10,
+                    symbolType="circle"
+                )
+            ),
+            tooltip=[
+                alt.Tooltip("Service:N", title="Service"),
+                alt.Tooltip(
+                    "Cost:Q",
+                    title="Total cost",
+                    format=",.2f"
+                )
+            ]
+        )
+        .properties(height=285)
+        .configure_view(strokeOpacity=0)
+    )
+
+    st.altair_chart(
+        chart,
+        use_container_width=True
+    )
+
+
+def render_provider_chart(dataframe):
+    """Render a compact horizontal provider-cost chart."""
+
+    if "Provider" not in dataframe.columns:
+        st.info("Provider information is not available.")
+        return
+
+    provider_cost = (
+        dataframe
+        .groupby("Provider")["Cost"]
+        .sum()
+        .reset_index()
+        .sort_values("Cost", ascending=True)
+    )
+
+    chart = (
+        alt.Chart(provider_cost)
+        .mark_bar(
+            color="#2563EB",
+            cornerRadiusEnd=7,
+            height=24
+        )
+        .encode(
+            x=alt.X(
+                "Cost:Q",
+                title=None,
+                axis=alt.Axis(
+                    labelColor="#94A3B8",
+                    tickSize=0,
+                    domain=False,
+                    gridColor="#E2E8F0",
+                    gridDash=[3, 4]
+                )
+            ),
+            y=alt.Y(
+                "Provider:N",
+                sort="-x",
+                title=None,
+                axis=alt.Axis(
+                    labelColor="#475569",
+                    tickSize=0,
+                    domain=False
+                )
+            ),
+            tooltip=[
+                alt.Tooltip("Provider:N", title="Provider"),
+                alt.Tooltip(
+                    "Cost:Q",
+                    title="Total cost",
+                    format=",.2f"
+                )
+            ]
+        )
+        .properties(height=170)
+        .configure_view(strokeOpacity=0)
+    )
+
+    st.altair_chart(
+        chart,
+        use_container_width=True
+    )
+
+
 def render_dashboard():
-
-    st.subheader("Cloud Cost Overview")
-
-    # -----------------------------------------
-    # LOAD BILLING DATA
-    # -----------------------------------------
 
     dataframe, billing_result, data_source = load_billing_data()
 
@@ -90,178 +297,366 @@ def render_dashboard():
 
         return
 
-    # -----------------------------------------
-    # DATA SOURCE MESSAGE
-    # -----------------------------------------
+    # --------------------------------------------------
+    # DATA SOURCE
+    # --------------------------------------------------
 
     if data_source == "uploaded":
 
+        source_name = st.session_state.get(
+            "billing_filename",
+            "Uploaded billing file"
+        )
+
         st.success(
-            "Showing your uploaded billing data processed by the backend."
+            f"Live billing dataset · {source_name}"
         )
 
     else:
 
         st.info(
-            "You are viewing the sample billing dataset. "
-            "Upload your own CSV from Billing Import to replace this preview."
+            "Sample data preview · Upload your own CSV from Billing Import "
+            "to replace this dataset."
         )
 
-    st.caption(
-        "Costs are displayed in the same currency or unit "
-        "provided by your billing data."
-    )
-
-    # -----------------------------------------
-    # CALCULATE DASHBOARD METRICS
-    # -----------------------------------------
+    # --------------------------------------------------
+    # SUMMARY METRICS
+    # --------------------------------------------------
 
     total_cost = float(dataframe["Cost"].sum())
-
     total_records = len(dataframe)
 
-    total_providers = (
-        dataframe["Provider"].nunique()
-        if "Provider" in dataframe.columns
+    ordered_data = dataframe.sort_values("Date")
+
+    first_cost = float(ordered_data.iloc[0]["Cost"])
+    last_cost = float(ordered_data.iloc[-1]["Cost"])
+
+    spending_change = (
+        ((last_cost - first_cost) / first_cost) * 100
+        if first_cost > 0
         else 0
     )
 
-    anomaly_count = None
+    anomaly_result = st.session_state.get("anomaly_result")
 
-    if isinstance(billing_result, dict):
+    if anomaly_result:
 
-        anomaly_count = billing_result.get("anomaly_count")
+        anomaly_count = int(
+            anomaly_result.get(
+                "anomaly_count",
+                len(anomaly_result.get("anomalies", []))
+            )
+        )
 
-        if anomaly_count is None:
+        anomaly_label = f"{anomaly_count:,}"
 
-            anomalies = billing_result.get("anomalies", [])
+    elif isinstance(billing_result, dict) and billing_result.get("anomaly_count") is not None:
 
-            if isinstance(anomalies, list):
-                anomaly_count = len(anomalies)
+        anomaly_count = int(billing_result["anomaly_count"])
+        anomaly_label = f"{anomaly_count:,}"
 
-    # -----------------------------------------
-    # DISPLAY METRIC CARDS
-    # -----------------------------------------
+    else:
 
-    col1, col2, col3, col4 = st.columns(4)
+        anomaly_count = 0
+        anomaly_label = "Pending"
 
-    col1.metric(
+    recommendation_result = st.session_state.get(
+        "recommendation_result"
+    )
+
+    potential_savings = (
+        float(
+            recommendation_result.get(
+                "total_potential_savings",
+                0
+            )
+        )
+        if recommendation_result
+        else 0
+    )
+
+    savings_label = (
+        f"{potential_savings:,.2f}"
+        if recommendation_result
+        else "Pending"
+    )
+
+    # --------------------------------------------------
+    # KPI CARDS
+    # --------------------------------------------------
+
+    st.markdown(
+        '<div class="cs-section-kicker">Executive snapshot</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("### Your cloud at a glance")
+
+    metric1, metric2, metric3, metric4 = st.columns(4)
+
+    metric1.metric(
         "Total Cloud Cost",
-        f"{total_cost:,.2f}"
+        f"{total_cost:,.2f}",
+        help="Sum of costs in the currently loaded billing data."
     )
 
-    col2.metric(
-        "Billing Records",
-        f"{total_records:,}"
+    metric2.metric(
+        "Spending Change",
+        f"{spending_change:+.1f}%",
+        help="Change between the first and last billing-record costs, not a month-over-month growth rate."
     )
 
-    col3.metric(
-        "Cloud Providers",
-        f"{total_providers:,}"
+    metric3.metric(
+        "Active Anomalies",
+        anomaly_label,
+        help="Run Anomaly Detection to refresh the current result."
     )
 
-    col4.metric(
-        "Detected Anomalies",
-        (
-            f"{int(anomaly_count):,}"
-            if anomaly_count is not None
-            else "Pending"
-        )
+    metric4.metric(
+        "Potential Savings",
+        savings_label,
+        help="Estimated savings from the recommendation engine. Run Recommendations to populate this value."
     )
 
-    # -----------------------------------------
-    # COST TREND AND PROVIDER BREAKDOWN
-    # -----------------------------------------
+    st.caption(
+        f"{total_records:,} billing records · "
+        f"{dataframe['Provider'].nunique() if 'Provider' in dataframe.columns else 0} cloud providers · "
+        "Cost figures retain the unit or currency in the source billing data."
+    )
 
     st.divider()
 
-    left_column, right_column = st.columns(2)
+    # --------------------------------------------------
+    # MAIN CHARTS
+    # --------------------------------------------------
 
-    with left_column:
+    st.markdown(
+        '<div class="cs-section-kicker">Spending intelligence</div>',
+        unsafe_allow_html=True
+    )
 
-        st.subheader("Daily Cloud Spending")
+    st.markdown("### Understand where your cloud budget goes")
 
-        daily_cost = (
+    chart_left, chart_right = st.columns([1.65, 1])
+
+    with chart_left:
+
+        with st.container(border=True):
+
+            st.markdown("#### Cloud Cost Trend")
+
+            st.caption(
+                "Daily spending across the loaded billing dataset."
+            )
+
+            render_spending_chart(dataframe)
+
+    with chart_right:
+
+        with st.container(border=True):
+
+            st.markdown("#### Service Cost Distribution")
+
+            st.caption(
+                "Share of total cloud spending by service."
+            )
+
+            render_service_distribution(dataframe)
+
+    # --------------------------------------------------
+    # PROVIDER COSTS
+    # --------------------------------------------------
+
+    with st.container(border=True):
+
+        st.markdown("#### Provider Spending")
+
+        st.caption(
+            "Compare total costs across cloud providers."
+        )
+
+        render_provider_chart(dataframe)
+
+    # --------------------------------------------------
+    # AUTOMATED INSIGHTS
+    # --------------------------------------------------
+
+    provider_summary = {}
+
+    if "Provider" in dataframe.columns:
+
+        provider_summary = (
             dataframe
-            .groupby(
-                dataframe["Date"].dt.strftime("%Y-%m-%d")
-            )["Cost"]
+            .groupby("Provider")["Cost"]
             .sum()
-            .sort_index()
+            .sort_values(ascending=False)
+            .to_dict()
         )
 
-        st.line_chart(
-            daily_cost,
-            use_container_width=True
-        )
-
-    with right_column:
-
-        st.subheader("Cost by Cloud Provider")
-
-        if "Provider" in dataframe.columns:
-
-            provider_cost = (
-                dataframe
-                .groupby("Provider")["Cost"]
-                .sum()
-                .sort_values(ascending=False)
-            )
-
-            st.bar_chart(
-                provider_cost,
-                use_container_width=True
-            )
-
-        else:
-
-            st.info("Provider information is not available.")
-
-    # -----------------------------------------
-    # SERVICE-WISE COST ANALYSIS
-    # -----------------------------------------
-
-    st.divider()
-
-    st.subheader("Top Cloud Services by Cost")
+    service_summary = {}
 
     if "Service" in dataframe.columns:
 
-        service_cost = (
+        service_summary = (
             dataframe
             .groupby("Service")["Cost"]
             .sum()
             .sort_values(ascending=False)
-            .head(5)
+            .to_dict()
         )
 
-        st.bar_chart(
-            service_cost,
-            use_container_width=True
+    highest_provider = (
+        next(iter(provider_summary.items()))
+        if provider_summary
+        else ("Not available", 0)
+    )
+
+    highest_service = (
+        next(iter(service_summary.items()))
+        if service_summary
+        else ("Not available", 0)
+    )
+
+    st.markdown(
+        '<div class="cs-section-kicker">Automated observations</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("### Cloud cost insights")
+
+    insight1, insight2, insight3 = st.columns(3)
+
+    with insight1:
+
+        st.markdown(
+            f"""
+            <div class="cs-insight-card">
+                <div class="cs-insight-label">Top provider</div>
+                <div class="cs-insight-title">{escape(str(highest_provider[0]))}</div>
+                <div class="cs-insight-copy">Highest provider spend: {float(highest_provider[1]):,.2f}</div>
+            </div>
+            """,
+            unsafe_allow_html=True
         )
 
-    else:
+    with insight2:
 
-        st.info("Service information is not available.")
+        st.markdown(
+            f"""
+            <div class="cs-insight-card">
+                <div class="cs-insight-label">Top service</div>
+                <div class="cs-insight-title">{escape(str(highest_service[0]))}</div>
+                <div class="cs-insight-copy">Highest service spend: {float(highest_service[1]):,.2f}</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
-    # -----------------------------------------
-    # RECENT BILLING RECORDS
-    # -----------------------------------------
+    with insight3:
+
+        if recommendation_result:
+
+            insight_title = "Optimization identified"
+
+            insight_copy = (
+                f"{len(recommendation_result.get('recommendations', []))} "
+                "recommendations are ready to review."
+            )
+
+        else:
+
+            insight_title = "Explore savings"
+
+            insight_copy = (
+                "Generate cost recommendations to identify "
+                "possible optimization opportunities."
+            )
+
+        st.markdown(
+            f"""
+            <div class="cs-insight-card">
+                <div class="cs-insight-label">Optimization</div>
+                <div class="cs-insight-title">{escape(insight_title)}</div>
+                <div class="cs-insight-copy">{escape(insight_copy)}</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+    # --------------------------------------------------
+    # RECENT ANOMALIES
+    # --------------------------------------------------
 
     st.divider()
 
-    st.subheader("Billing Data")
+    st.markdown(
+        '<div class="cs-section-kicker">Risk monitoring</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("### Recent cost anomalies")
+
+    if anomaly_result:
+
+        anomalies = anomaly_result.get("anomalies", [])
+
+        if anomalies:
+
+            anomaly_df = pd.DataFrame(anomalies)
+
+            display_columns = [
+                "Date",
+                "Provider",
+                "Service",
+                "Cost",
+                "severity"
+            ]
+
+            available_columns = [
+                column
+                for column in display_columns
+                if column in anomaly_df.columns
+            ]
+
+            st.dataframe(
+                anomaly_df[available_columns].head(5),
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.success(
+                "No unusual spending was detected in the latest analysis."
+            )
+
+    else:
+
+        st.info(
+            "Run Anomaly Detection to display flagged billing records here."
+        )
+
+    # --------------------------------------------------
+    # RECENT BILLING RECORDS
+    # --------------------------------------------------
+
+    st.divider()
+
+    st.markdown(
+        '<div class="cs-section-kicker">Billing activity</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("### Recent billing records")
 
     display_dataframe = dataframe.sort_values(
         "Date",
         ascending=False
-    ).copy()
+    ).head(12).copy()
 
-    if "Date" in display_dataframe.columns:
-
-        display_dataframe["Date"] = (
-            display_dataframe["Date"].dt.strftime("%Y-%m-%d")
-        )
+    display_dataframe["Date"] = (
+        display_dataframe["Date"].dt.strftime("%Y-%m-%d")
+    )
 
     preferred_columns = [
         "Date",
@@ -286,5 +681,6 @@ def render_dashboard():
     )
 
     st.caption(
-        f"Displaying {total_records:,} billing records."
+        f"Showing the latest {len(display_dataframe):,} of "
+        f"{total_records:,} billing records."
     )

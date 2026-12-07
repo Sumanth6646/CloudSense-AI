@@ -11,6 +11,11 @@ from components.recommendations import render_recommendations
 from components.reports import render_reports
 from components.ai_assistant import render_ai_assistant
 from components.settings import render_settings
+from components.ui import (
+    inject_theme,
+    render_sidebar_brand,
+    render_page_header
+)
 
 
 # --------------------------------------------------
@@ -24,87 +29,58 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-
-# --------------------------------------------------
-# CUSTOM STYLING
-# --------------------------------------------------
-
-st.markdown(
-    """
-    <style>
-    .main {
-        background-color: #f8fafc;
-    }
-
-    .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2rem;
-    }
-
-    [data-testid="stSidebar"] {
-        background-color: #0f172a;
-    }
-
-    [data-testid="stSidebar"] * {
-        color: white;
-    }
-
-    .app-heading {
-        font-size: 30px;
-        font-weight: 700;
-        color: #2563eb;
-    }
-
-    .app-subtitle {
-        color: #64748b;
-        font-size: 15px;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True
-)
+inject_theme()
 
 
 # --------------------------------------------------
-# APPLICATION MODULES
+# PAGE INFORMATION
 # --------------------------------------------------
 
 MODULES = {
     "Dashboard": {
         "icon": "📊",
-        "description": "Monitor your cloud spending and key cost metrics."
+        "title": "Cloud Overview",
+        "description": "Monitor your cloud spending and performance."
     },
     "Billing Import": {
         "icon": "📂",
-        "description": "Upload and process cloud billing CSV files."
+        "title": "Billing Import",
+        "description": "Import, validate and process your cloud billing data."
     },
     "Analytics": {
         "icon": "📈",
-        "description": "Explore cloud expenditure through interactive charts."
+        "title": "Cost Analytics",
+        "description": "Explore cloud spending patterns across providers, services and regions."
     },
     "Anomalies": {
         "icon": "🚨",
-        "description": "Identify unusual cloud billing activities."
+        "title": "Anomaly Detection",
+        "description": "Identify unusual cloud spending behaviour with Isolation Forest."
     },
     "Forecast": {
         "icon": "🔮",
-        "description": "Estimate your upcoming cloud expenditure."
+        "title": "Cost Forecast",
+        "description": "Estimate upcoming cloud expenditure from historical billing patterns."
     },
     "Recommendations": {
         "icon": "💡",
-        "description": "Discover opportunities to optimize cloud costs."
+        "title": "AI Recommendations",
+        "description": "Discover opportunities to optimize cloud costs and resource usage."
     },
     "Reports": {
         "icon": "📄",
-        "description": "Generate and download cloud cost reports."
+        "title": "Reports",
+        "description": "Generate and download a detailed cloud cost analysis report."
     },
     "AI Assistant": {
         "icon": "🤖",
-        "description": "Ask questions about your cloud billing data."
+        "title": "AI Assistant",
+        "description": "Ask questions and explore insights from your cloud billing data."
     },
     "Settings": {
         "icon": "⚙️",
-        "description": "Manage application preferences and connections."
+        "title": "Settings",
+        "description": "Manage your backend connection, session data and application information."
     }
 }
 
@@ -115,21 +91,12 @@ MODULES = {
 
 with st.sidebar:
 
+    render_sidebar_brand()
+
     st.markdown(
-        """
-        <div style="padding: 10px 0 20px 0;">
-            <h2 style="color:#60a5fa;">
-                ☁️ CloudSense AI
-            </h2>
-            <p style="color:#94a3b8;">
-                Cloud Cost Intelligence
-            </p>
-        </div>
-        """,
+        '<div class="cs-nav-label">Workspace</div>',
         unsafe_allow_html=True
     )
-
-    st.divider()
 
     selected_page = st.radio(
         "NAVIGATION",
@@ -137,16 +104,20 @@ with st.sidebar:
         format_func=lambda page: (
             f"{MODULES[page]['icon']}  {page}"
         ),
-        label_visibility="visible"
+        label_visibility="collapsed"
     )
 
     st.divider()
 
-    st.caption("BACKEND CONNECTION")
+    st.markdown(
+        '<div class="cs-nav-label">System</div>',
+        unsafe_allow_html=True
+    )
 
     if st.button(
-        "Check Backend",
-        use_container_width=True
+        "↻  Check Backend",
+        use_container_width=True,
+        key="sidebar_backend_check"
     ):
 
         with st.spinner("Checking backend..."):
@@ -161,39 +132,36 @@ with st.sidebar:
 
     if backend_status:
 
-        if backend_status["connected"]:
+        if backend_status.get("connected"):
             st.success("Backend Connected")
-
         else:
             st.error("Backend Unavailable")
 
     else:
-        st.info("Connection not checked")
+        st.caption("Backend status not checked")
 
-    st.divider()
-
-    st.caption("CloudSense AI | Version 1.0.0")
+    st.markdown(
+        """
+        <div class="cs-sidebar-footer">
+            <strong style="color:#cbd5e1;">CloudSense AI</strong><br/>
+            Streamlit Edition · Version 1.0.0
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
 
 # --------------------------------------------------
-# MAIN CONTENT
+# WORKSPACE HEADER
 # --------------------------------------------------
 
 module = MODULES[selected_page]
 
-st.markdown(
-    f"""
-    <div class="app-heading">
-        {module['icon']} {selected_page}
-    </div>
-    <p class="app-subtitle">
-        {module['description']}
-    </p>
-    """,
-    unsafe_allow_html=True
+render_page_header(
+    module["title"],
+    module["description"],
+    module["icon"]
 )
-
-st.divider()
 
 
 # --------------------------------------------------
@@ -204,41 +172,33 @@ if selected_page == "Dashboard":
 
     render_dashboard()
 
-
 elif selected_page == "Billing Import":
 
     render_billing_import()
-
 
 elif selected_page == "Analytics":
 
     render_analytics()
 
-
 elif selected_page == "Anomalies":
 
     render_anomalies()
-
 
 elif selected_page == "Forecast":
 
     render_forecast()
 
-
 elif selected_page == "Recommendations":
 
     render_recommendations()
-
 
 elif selected_page == "Reports":
 
     render_reports()
 
-
 elif selected_page == "AI Assistant":
 
     render_ai_assistant()
-
 
 elif selected_page == "Settings":
 
