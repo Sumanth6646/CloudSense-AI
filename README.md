@@ -1,130 +1,151 @@
-CloudSense AI
+# CloudSense AI
 
-An intelligent cloud cost management system that analyzes billing data, detects unusual spending, forecasts future costs, and provides optimization recommendations.
+CloudSense AI is a cloud cost management and optimization project. It processes cloud billing data, presents spending insights, detects unusual costs, forecasts upcoming expenditure, and suggests cost-optimization opportunities.
 
-Live Demo
+The repository contains two application interfaces that share the CloudSense AI project:
 
-Frontend:
-https://cloudsense-ai-frontend.onrender.com
+- **React + FastAPI edition** — the original web application, deployed on Render.
+- **Streamlit edition** — an alternative dashboard experience with nine workspace pages, available on the `streamlit-version` branch.
 
-Backend API:
-https://cloudsense-ai-backend.onrender.com
+## Live application
 
-API Documentation:
-https://cloudsense-ai-backend.onrender.com/docs
+| Component | URL |
+|---|---|
+| React frontend | https://cloudsense-ai-frontend.onrender.com |
+| FastAPI backend | https://cloudsense-ai-backend.onrender.com |
+| API documentation | https://cloudsense-ai-backend.onrender.com/docs |
 
-Features
-Cloud billing CSV upload
-Cloud cost dashboard
-Provider-wise and service-wise analysis
-Spending trend visualization
-AI-based anomaly detection
-Seven-day cost forecasting
-Cloud cost optimization recommendations
-Potential savings estimation
-PDF report generation
-AI Assistant for billing-related questions
-Global currency support
-Responsive web interface
-Tech Stack
-Frontend
-React.js
-Vite
-Tailwind CSS
-React Router
-Recharts
-Backend
-Python
-FastAPI
-Uvicorn
-Pandas
-Machine Learning
-Scikit-learn
-Isolation Forest
-Reporting
-jsPDF
-jsPDF AutoTable
-Deployment
-Render
-How It Works
-Cloud Billing CSV
-       ↓
-Billing Data Processing
-       ↓
-FastAPI Backend
-       ↓
- ┌───────────────┬───────────────┬────────────────┐
- │               │               │
-Anomaly       Forecast      Recommendations
-Detection
- │               │               │
- └───────────────┴───────────────┘
-                 ↓
-          CloudSense AI Dashboard
-                 ↓
-       Reports / AI Assistant
-Project Structure
+The Streamlit edition can be run locally using the instructions below. A public Streamlit deployment URL is not listed here.
+
+## Features
+
+- Import cloud billing data from CSV files.
+- View total spending and provider-, service-, and region-level breakdowns.
+- Explore spending patterns and trends through charts.
+- Detect unusual spending using an Isolation Forest model through the backend.
+- Generate a seven-day cost forecast.
+- Review cost-optimization recommendations and estimated savings.
+- Ask billing-related questions through the Streamlit assistant.
+- Generate downloadable PDF cost reports.
+- Check backend connectivity and manage application session settings.
+
+## Technology stack
+
+| Layer | Technologies |
+|---|---|
+| React frontend | React, Vite, Tailwind CSS, React Router, Recharts |
+| Streamlit interface | Python, Streamlit, Pandas, Requests, ReportLab |
+| Backend API | Python, FastAPI, Uvicorn, Pandas |
+| Machine learning | Scikit-learn, Isolation Forest |
+| Reporting | ReportLab (Streamlit PDF reports), jsPDF and jsPDF AutoTable (React reports) |
+| Deployment | Render (React frontend and FastAPI backend) |
+
+## Repository structure
+
+```text
 CloudSense-AI/
 ├── backend/
 │   ├── app/
 │   │   ├── ml/
 │   │   ├── routers/
 │   │   └── main.py
-│   ├── requirements.txt
-│   └── .python-version
-│
+│   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── pages/
-│   │   ├── routes/
-│   │   └── utils/
-│   └── package.json
-│
+│   ├── package.json
+│   └── vite.config.js
+├── streamlit_app/
+│   ├── components/
+│   ├── pages/
+│   ├── utils/
+│   ├── assets/
+│   ├── requirements.txt
+│   └── streamlit_app.py
+├── .streamlit/
+│   └── config.toml
 ├── .gitignore
 └── README.md
-Running Locally
-Backend
+```
+
+## Run locally
+
+### 1. FastAPI backend
+
+Python 3.12 is recommended for the Streamlit edition. Create a virtual environment locally rather than committing it to Git.
+
+**Windows PowerShell:**
+
+```powershell
 cd backend
-.\venv312\Scripts\Activate.ps1
-pip install -r requirements.txt
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
+```
 
-Backend:
+Backend: http://127.0.0.1:8000  
+API documentation: http://127.0.0.1:8000/docs
 
-http://127.0.0.1:8000
+### 2. React frontend
 
-API Docs:
+Open a second terminal:
 
-http://127.0.0.1:8000/docs
-Frontend
-
-Open another terminal:
-
+```powershell
 cd frontend
 npm install
 npm run dev
+```
 
-Frontend:
+Vite normally serves the frontend at http://localhost:5173.
 
-http://localhost:5173
-API Endpoints
-Method	Endpoint	Purpose
-POST	/api/billing/upload	Upload billing CSV
-POST	/api/anomaly/detect	Detect anomalies
-POST	/api/forecast/predict	Generate forecast
-POST	/api/recommendations/generate	Generate recommendations
-GET	/health	Backend health check
-Future Scope
-Direct AWS, Azure, and Google Cloud billing integration
-Real-time cost monitoring
-Automated cost alerts
-Advanced forecasting models
-Cloud resource-level optimization
-User authentication and persistent billing history
-Author
+### 3. Streamlit edition
 
-Sai Sumanth
-B.Tech – Artificial Intelligence and Machine Learning
+Open another terminal:
+
+```powershell
+cd streamlit_app
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+streamlit run streamlit_app.py
+```
+
+Streamlit normally opens at http://localhost:8501.
+
+The Streamlit app uses the deployed FastAPI backend by default. To use a different backend, set `API_BASE_URL` before starting Streamlit:
+
+```powershell
+$env:API_BASE_URL = "http://127.0.0.1:8000"
+streamlit run streamlit_app.py
+```
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/billing/upload` | Upload and process a billing CSV |
+| POST | `/api/anomaly/detect` | Detect unusual spending |
+| POST | `/api/forecast/predict` | Generate a cost forecast |
+| POST | `/api/recommendations/generate` | Generate optimization recommendations |
+| GET | `/health` | Check backend health |
+
+## Git branches
+
+- `main` — original React + FastAPI application and Render deployment.
+- `streamlit-version` — Streamlit edition and its interface improvements.
+
+Keep local virtual environments, dependency folders such as `node_modules`, secrets, and generated cache files out of commits. Install dependencies from the relevant requirements or package manifest instead.
+
+## Future improvements
+
+- Direct integrations with AWS, Microsoft Azure, and Google Cloud billing.
+- Automated and real-time cost monitoring and alerts.
+- More advanced forecasting and optimization models.
+- Cloud resource-level recommendations.
+- User authentication and persistent billing history.
+
+## Author
+
+**Sai Sumanth**  
+B.Tech – Artificial Intelligence and Machine Learning  
 Pallavi Engineering College, JNTUH

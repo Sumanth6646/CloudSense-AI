@@ -1,5 +1,6 @@
 from datetime import datetime
 from io import BytesIO
+from xml.sax.saxutils import escape, unescape
 
 import pandas as pd
 import streamlit as st
@@ -54,7 +55,7 @@ def safe_text(value):
     if value is None:
         return "—"
 
-    return str(value)
+    return escape(unescape(str(value)))
 
 
 # --------------------------------------------------
@@ -101,7 +102,7 @@ def create_pdf_table(
         table_data.append(
             [
                 Paragraph(
-                    safe_text(value).replace("&", "&amp;"),
+                    safe_text(value),
                     cell_style
                 )
                 for value in row
